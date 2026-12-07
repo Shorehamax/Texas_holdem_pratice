@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0b0d0b">
   <meta name="description" content="Practice No-Limit Texas Hold’em with decision coaching or chase a virtual bankroll target.">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
@@ -136,16 +136,20 @@
           </div>
           <dl class="settings-list" id="session-stats"></dl>
         </section>
-        <details class="panel hand-guide" id="hand-guide">
+        <details class="panel hand-guide" id="hand-guide" data-animated-disclosure>
           <summary><span class="guide-icon" aria-hidden="true">♣</span><span><strong>Hand combinations</strong><small>Rankings and your available hands</small></span></summary>
-          <div class="guide-content">
-            <details class="your-combinations">
-              <summary id="combination-summary">Your five-card combinations</summary>
-              <p id="combination-empty">Available after the flop.</p>
-              <ol id="combination-list" class="combination-list"></ol>
-            </details>
-            <h3 id="guide-rank-heading">Hand rankings</h3>
-            <ol class="rank-guide" id="rank-guide" aria-labelledby="guide-rank-heading"></ol>
+          <div class="disclosure-content">
+            <div class="guide-content">
+              <details class="your-combinations" data-animated-disclosure>
+                <summary id="combination-summary">Your five-card combinations</summary>
+                <div class="disclosure-content">
+                  <p id="combination-empty">Available after the flop.</p>
+                  <ol id="combination-list" class="combination-list"></ol>
+                </div>
+              </details>
+              <h3 id="guide-rank-heading">Hand rankings</h3>
+              <ol class="rank-guide" id="rank-guide" aria-labelledby="guide-rank-heading"></ol>
+            </div>
           </div>
         </details>
         <section class="panel coach-panel" id="coach" hidden>
@@ -158,7 +162,7 @@
         </details>
         <div class="method">
           <span>STRATEGY</span>
-          <p>Heads-up river resolving and range-based simulation. Values are estimates for the game model.</p>
+          <p>Sampled regret minimization on every street. Values are estimates for the modeled hands and bet sizes.</p>
         </div>
       </aside>
     </div>

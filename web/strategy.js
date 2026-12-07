@@ -1,9 +1,10 @@
 import { DECK, randomStream, rankHand } from './cards.js';
-import { actionKey, awardPots, potSize, returnUncalled } from './engine.js';
-import { solveRiver } from './river.js';
+import { actionKey, potSize } from './engine.js';
+import { resolvePoker } from './resolve.js';
 
 const COMBOS = DECK.flatMap((first, index) => DECK.slice(index + 1).map(second => [first, second]));
-const SAMPLES = 576;
+const TRAINING_DEALS = 768;
+const EVALUATION_DEALS = 384;
 const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
 const sigmoid = value => 1 / (1 + Math.exp(-value));
 
@@ -56,7 +57,7 @@ function boardStrength(hole, board) {
 
 function publicSeed(info) {
   let hash = 2166136261;
-  const integers = [info.handNumber, info.seat, ...info.hole, ...info.board, ...info.stacks, ...info.contributions];
+  const integers = [info.handNumber, info.seat, ...info.board, ...info.stacks, ...info.contributions];
   for (const record of info.history) integers.push(record.seat, record.street, record.to, record.paid, record.type.charCodeAt(0));
   for (const value of integers) hash = Math.imul(hash ^ value, 16777619);
   return hash >>> 0;
@@ -117,19 +118,28 @@ function sampleRange(entries, used, random) {
   return remaining[Math.floor(random() * remaining.length)];
 }
 
-function makeWorlds(info, random, ranges, known) {
+function boardTexture(board) {
+  const ranks = board.map(card => card % 13);
+  const sorted = [...new Set(ranks)].sort((a, b) => a - b);
+  const paired = sorted.length < ranks.length;
+  const suits = [0, 0, 0, 0];
+  for (const card of board) suits[Math.floor(card / 13)]++;
+  const connected = sorted.some((rank, index) => index >= 2 && rank - sorted[index - 2] <= 4);
+  return Number(paired) + 2 * Number(Math.max(...suits) >= 3) + 4 * Number(connected);
+}
+
+function makeWorlds(info, random, seats, ranges, count, pinActor) {
   const worlds = [];
-  for (let sample = 0; sample < SAMPLES; sample++) {
+  const known = new Set(pinActor ? [...info.board, ...info.hole] : info.board);
+  const toSample = pinActor ? info.rivals : seats;
+  for (let sample = 0; sample < count; sample++) {
     const used = new Set(known);
-    const hands = Object.fromEntries([[info.seat, info.hole]]);
-    const strengths = {};
-    const decisions = {};
-    for (let index = 0; index < info.rivals.length; index++) {
-      const seat = info.rivals[(index + sample) % info.rivals.length];
+    const hands = Array(6).fill(null);
+    if (pinActor) hands[info.seat] = info.hole;
+    for (let index = 0; index < toSample.length; index++) {
+      const seat = toSample[(index + sample) % toSample.length];
       const entry = sampleRange(ranges[seat], used, random);
       hands[seat] = entry.cards;
-      strengths[seat] = entry.strength;
-      decisions[seat] = random();
       entry.cards.forEach(card => used.add(card));
     }
     const board = [...info.board];
@@ -139,7 +149,14 @@ function makeWorlds(info, random, ranges, known) {
       used.add(card);
       board.push(card);
     }
-    worlds.push({ hands, board, strengths, decisions });
+    const streets = [[], board.slice(0, 3), board.slice(0, 4), board];
+    const strength = Array(4);
+    const texture = Array(4);
+    for (let street = info.street; street <= Math.min(3, info.street + 1); street++) {
+      strength[street] = hands.map(hand => hand ? boardStrength(hand, streets[street]) : 0);
+      texture[street] = boardTexture(streets[street]);
+    }
+    worlds.push({ hands, board, strength, texture, ranks: Array(6).fill(0) });
   }
   return worlds;
 }
@@ -165,10 +182,9 @@ export function candidates(info, extra) {
     }
   } else {
     raiseSizes = [.33, .65, 1, 1.5].map(fraction => legal.current + Math.round(potAfterCall * fraction));
-    const usesRiverSolver = info.street === 3 && info.rivals.length === 1;
-    // The one-step model undervalues bets that can earn more on later streets.
-    // Leave deep shoves to the heads-up river tree rather than offer them at every node.
-    if (usesRiverSolver || effectiveMax - legal.current <= 1.5 * potAfterCall) raiseSizes.push(effectiveMax);
+    const headsUpRiver = info.street === 3 && info.rivals.length === 1;
+    // Limit deep overbets in this abstraction except on the final heads-up street.
+    if (headsUpRiver || effectiveMax - legal.current <= 1.5 * potAfterCall) raiseSizes.push(effectiveMax);
   }
   const sizes = [legal.minTo, ...raiseSizes];
   for (let index = 0; index < sizes.length; index++) {
@@ -179,106 +195,54 @@ export function candidates(info, extra) {
   return choices;
 }
 
-function preflopContinuationCost(info, action) {
-  if (info.street !== 0 || action.type !== 'raise') return 0;
-  const raises = info.history.filter(move => move.type === 'raise').length;
-  const quality = preflop(info.hole);
-  const price = (action.to - info.legal.wager) / info.bb;
-  const floor = raises ? .62 + .064 * Math.min(raises, 4) : .49 + .018 * (info.rivals.length - 1);
-  const marginal = Math.max(0, floor - quality) * price * 2.75;
-  const oversized = Math.max(0, price - 14) * Math.max(0, .82 - quality) * .85;
-  return (marginal + oversized) * info.bb;
-}
-
-function projectedPayout(info, world, ranks, action) {
-  if (action.type === 'fold') return 0;
-  const { legal, seat } = info;
-  const cost = action.type === 'raise' ? action.to - legal.wager : action.type === 'call' ? legal.toCall : 0;
-  const contributions = [...info.contributions];
-  contributions[seat] += cost;
-  const to = action.type === 'raise' ? action.to : legal.current;
-  const remaining = [seat];
-  let runningPot = potSize(contributions);
-  for (const rival of info.rivals) {
-    const amount = Math.min(info.stacks[rival], Math.max(0, to - info.wagers[rival]));
-    if (amount) {
-      const odds = amount / (runningPot + amount);
-      const leverage = Math.min(4, amount / Math.max(info.bb, runningPot - cost));
-      const threshold = (info.street === 0 ? .30 : .29) + odds * .67 +
-        .07 * Math.log1p(leverage) + .033 * (info.rivals.length - 1) +
-        (info.street === 0 ? .13 * Math.min(1, amount / (info.bb * 55)) : 0);
-      const continueChance = sigmoid((world.strengths[rival] - threshold) * 15);
-      if (world.decisions[rival] > continueChance) continue;
-      contributions[rival] += amount;
-      runningPot += amount;
-    }
-    remaining.push(rival);
-  }
-  const uncalled = returnUncalled(contributions);
-  let refund = 0;
-  if (uncalled) {
-    contributions[uncalled.seat] -= uncalled.amount;
-    if (uncalled.seat === seat) refund = uncalled.amount;
-  }
-  const payout = awardPots(contributions, remaining, ranks, info.button).payouts[seat] + refund;
-  return payout - cost;
-}
-
-async function worldRanks(info, worlds, nativeRank) {
-  const seats = [info.seat, ...info.rivals];
+async function rankWorlds(seats, worlds, nativeRank) {
   const cards = worlds.flatMap(world => seats.map(seat => [...world.hands[seat], ...world.board]));
-  let native = null;
-  try {
-    native = await nativeRank?.(cards);
-  } catch {
-    native = null;
+  let backend = 'CPU';
+  const allRanks = [];
+  for (let offset = 0; offset < cards.length; offset += 8192) {
+    const batch = cards.slice(offset, offset + 8192);
+    let native;
+    try { native = await nativeRank?.(batch); } catch { /* Browser ranking is always available. */ }
+    if (native?.ranks?.length === batch.length) {
+      backend = native.backend;
+      allRanks.push(...native.ranks);
+    } else {
+      allRanks.push(...batch.map(rankHand));
+    }
   }
-  const allRanks = native?.ranks?.length === cards.length ? native.ranks : cards.map(rankHand);
-  const rows = worlds.map((_, index) => {
-    const row = Array(6).fill(0);
-    seats.forEach((seat, offset) => { row[seat] = allRanks[index * seats.length + offset]; });
-    return row;
-  });
-  return { rows, backend: native?.ranks?.length === cards.length ? native.backend : 'CPU' };
+  for (const [index, world] of worlds.entries()) {
+    seats.forEach((seat, offset) => { world.ranks[seat] = allRanks[index * seats.length + offset]; });
+  }
+  return backend;
 }
 
-function chooseMixed(rows, bb, random) {
-  const [best] = rows;
-  const near = rows.filter(row => best.ev - row.ev <= .17 * bb);
-  if (near.length === 1) return best.action;
-  const weights = near.map(row => Math.exp((row.ev - best.ev) / (.075 * bb)));
-  let draw = random() * weights.reduce((sum, weight) => sum + weight, 0);
-  for (let index = 0; index < near.length; index++) {
-    draw -= weights[index];
-    if (draw <= 0) return near[index].action;
-  }
-  return best.action;
-}
-
-export async function analyze(info, extra = null, nativeRank) {
-  const random = randomStream(publicSeed(info));
-  const known = new Set([...info.hole, ...info.board]);
-  const ranges = Object.fromEntries(info.rivals.map(seat => [seat, weightedRange(info, seat, known)]));
-  const worlds = makeWorlds(info, random, ranges, known);
-  const { rows: ranks, backend } = await worldRanks(info, worlds, nativeRank);
+export async function analyze(info, extra = null, nativeRank, settings = {}) {
+  const seed = publicSeed(info);
+  const seats = [info.seat, ...info.rivals];
+  const publicCards = new Set(info.board);
+  const ranges = Object.fromEntries(seats.map(seat => [seat, weightedRange(info, seat, publicCards)]));
+  const random = randomStream(seed);
+  const training = makeWorlds(info, random, seats, ranges, TRAINING_DEALS, false);
+  const evaluation = makeWorlds(info, randomStream(seed ^ 0x128ff29), seats, ranges, EVALUATION_DEALS, true);
+  const validation = settings.audit
+    ? makeWorlds(info, randomStream(seed ^ 0x33190af), seats, ranges, EVALUATION_DEALS, true)
+    : [];
+  const backend = await rankWorlds(seats, [...training, ...evaluation, ...validation], nativeRank);
   const options = candidates(info, extra);
-  const simulated = options.map(action => ({
-    action,
-    ev: worlds.reduce((sum, world, index) => sum + projectedPayout(info, world, ranks[index], action), 0) / worlds.length - preflopContinuationCost(info, action)
-  }));
-  const river = solveRiver(info, options, weightedRange, ranks, random);
-  const rows = (river?.rows ?? simulated).sort((a, b) => b.ev - a.ev);
+  const iterations = settings.iterations ?? (seats.length === 2 ? 5200 : 6400);
+  const result = resolvePoker(info, options, training, evaluation, validation, random, iterations);
+  const rows = result.rows.sort((a, b) => b.ev - a.ev);
   let equity = 0;
-  for (const row of ranks) {
-    const ourRank = row[info.seat];
-    const best = Math.max(...info.rivals.map(seat => row[seat]));
+  for (const { ranks } of evaluation) {
+    const ourRank = ranks[info.seat];
+    const best = Math.max(...info.rivals.map(seat => ranks[seat]));
     if (ourRank > best) equity++;
-    if (ourRank === best) equity += 1 / (1 + info.rivals.filter(seat => row[seat] === best).length);
+    if (ourRank === best) equity += 1 / (1 + info.rivals.filter(seat => ranks[seat] === best).length);
   }
-  const strategy = river?.mixed ?? chooseMixed(rows, info.bb, random);
   return {
-    rows, best: rows[0].action, mix: strategy, equity: equity / ranks.length, backend,
-    model: river ? 'Heads-up river CFR' : 'Range equity · 576 samples'
+    rows, best: rows[0].action, mix: result.mixed, equity: equity / evaluation.length, backend,
+    model: seats.length === 2 ? 'Heads-up MCCFR' : seats.length + '-way MCCFR',
+    ...(result.audit ? { audit: result.audit } : {})
   };
 }
 

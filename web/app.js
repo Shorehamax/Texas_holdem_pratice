@@ -1,6 +1,7 @@
 import { RANKS, SUITS } from './cards.js';
 import { TableAudio } from './audio.js';
-import { HAND_GUIDE, chipBreakdown, normalizeSettings, playerCombination, tableMoney } from './presentation.js';
+import { animateDisclosure } from './disclosure.js';
+import { HAND_GUIDE, chipBreakdown, normalizeSettings, playerCombination, tableMoney, winningCombinations } from './presentation.js';
 import { HERO, STREETS, actionKey, applyAction, createSession, informationSet, legalActions, nextHand, potSize, tableView } from './engine.js';
 
 const $ = id => document.getElementById(id);
@@ -132,43 +133,69 @@ function cardMarkup(card, kind = 'empty', index = null, highlight = '') {
   const value = RANKS[card % 13];
   const name = ({ T: 'Ten', J: 'Jack', Q: 'Queen', K: 'King', A: 'Ace' })[value] ?? value;
   const suitName = ['spades', 'hearts', 'diamonds', 'clubs'][suit];
-  const note = highlight === 'made' ? ', part of your combination' : highlight === 'kicker' ? ', kicker' : '';
   const classes = ['card', (suit === 1 || suit === 2) && 'red', index !== null && 'arrive',
     highlight && 'is-' + highlight].filter(Boolean).join(' ');
   return '<span class="' + classes + '"' + (index !== null ? ' style="--delay:' + (index * 52) + 'ms"' : '') +
-    ' role="img" aria-label="' + name + ' of ' + suitName + note + '"><b>' + (value === 'T' ? '10' : value) +
+    ' role="img" data-card-name="' + name + ' of ' + suitName + '" aria-label="' + name + ' of ' + suitName + highlightLabel(highlight) + '"><b>' + (value === 'T' ? '10' : value) +
     '</b><i class="card-corner" aria-hidden="true">' + SUITS[suit] + '</i><i class="card-pip" aria-hidden="true">' + SUITS[suit] + '</i></span>';
 }
 
-function highlightOf(card, combo) {
-  if (!preferences.highlight || !combo) return '';
-  return combo.made.includes(card) ? 'made' : combo.cards.includes(card) ? 'kicker' : '';
+function highlightLabel(highlight) {
+  return ({
+    made: ', part of your combination',
+    kicker: ', your kicker',
+    'opponent-made': ', part of an opponent’s winning combination',
+    'opponent-kicker': ', an opponent’s winning kicker',
+    'shared-made': ', part of your combination and an opponent’s winning combination',
+    'shared-kicker': ', shared kicker'
+  })[highlight] ?? '';
 }
 
-function renderBoard(view, combo) {
+function highlightOf(card, combo) {
+  return combo?.made.includes(card) ? 'made' : combo?.cards.includes(card) ? 'kicker' : '';
+}
+
+function boardHighlight(card, combo, winners) {
+  if (!preferences.highlight) return '';
+  const own = highlightOf(card, combo);
+  const hands = [...winners.values()];
+  const opponent = hands.some(hand => hand.made.includes(card)) ? 'made' :
+    hands.some(hand => hand.cards.includes(card)) ? 'kicker' : '';
+  if (!opponent) return own;
+  if (own) return own === 'made' || opponent === 'made' ? 'shared-made' : 'shared-kicker';
+  return 'opponent-' + opponent;
+}
+
+function renderBoard(view, combo, winners) {
   const board = view?.board ?? [];
   const handKey = session ? session.seed + ':' + session.handNumber : '';
   const boardNode = $('board');
   if (handKey !== boardKey) boardNode.replaceChildren();
   for (let index = 0; index < 5; index++) {
     const card = board[index] ?? null;
-    const highlight = highlightOf(card, combo);
-    const key = String(card) + ':' + highlight;
+    const highlight = boardHighlight(card, combo, winners);
     const existing = boardNode.children[index];
-    if (existing?.dataset.key === key) continue;
+    if (existing?.dataset.card === String(card)) {
+      const previous = existing.dataset.highlight;
+      if (previous === highlight) continue;
+      if (previous) existing.classList.remove('is-' + previous);
+      if (highlight) existing.classList.add('is-' + highlight);
+      existing.dataset.highlight = highlight;
+      existing.setAttribute('aria-label', existing.dataset.cardName + highlightLabel(highlight));
+      continue;
+    }
     const template = document.createElement('template');
-    const shouldAnimate = card !== null && existing?.dataset.card !== String(card);
-    template.innerHTML = cardMarkup(card, 'empty', shouldAnimate ? index : null, highlight);
+    template.innerHTML = cardMarkup(card, 'empty', card !== null ? index : null, highlight);
     const next = template.content.firstChild;
     next.dataset.card = String(card);
-    next.dataset.key = key;
+    next.dataset.highlight = highlight;
     if (existing) existing.replaceWith(next);
     else boardNode.append(next);
   }
   boardKey = handKey;
 }
 
-function seatMarkup(player, index, location, view, combo) {
+function seatMarkup(player, index, location, view, combo, winningHand) {
   const [x, y] = location;
   const style = ' style="--x:' + x + '%;--y:' + y + '%;--avatar:' + colors[index] + '"';
   if (!player) {
@@ -180,19 +207,22 @@ function seatMarkup(player, index, location, view, combo) {
   const paid = view.result?.payouts[index] ?? 0;
   const shown = player.cards ?? (!player.folded && !view.result ? [null, null] : null);
   const allIn = !view.result && !player.stack && !player.folded;
-  const classes = ['seat', index === HERO && 'hero', facing && 'active', paid && 'winner', allIn && 'all-in',
+  const classes = ['seat', index === HERO && 'hero', facing && 'active', paid && 'winner', winningHand && 'opponent-winner', allIn && 'all-in',
     player.folded && 'folded', shown && 'has-cards'].filter(Boolean).join(' ');
   const role = player.role ? '<span class="seat-role" aria-label="' +
     ({ D: 'Dealer button', 'D/SB': 'Dealer button and small blind', SB: 'Small blind', BB: 'Big blind' })[player.role] +
     '">' + (player.role === 'D/SB' ? 'D' : player.role) + '</span>' : '';
-  const label = paid ? '+' + dollar(paid) : view.result ? view.result.names[index] :
+  const label = paid ? '+' + dollar(paid) + (winningHand ? ' · ' + winningHand.name : '') : view.result ? view.result.names[index] :
     allIn ? 'All-in' : player.latest ? publicMove(player.latest) : null;
   const bank = preferences.chips ? chipsMarkup(player.stack, player.name + ' available stack', true) : '';
   return '<div class="' + classes + '"' + style + '><div class="seat-body">' +
-    (shown ? '<div class="hole">' + shown.map(card => cardMarkup(card, 'back', null, index === HERO ? highlightOf(card, combo) : '')).join('') +
+    (shown ? '<div class="hole">' + shown.map(card => {
+      const mark = preferences.highlight && highlightOf(card, index === HERO ? combo : winningHand);
+      return cardMarkup(card, 'back', null, mark && index !== HERO ? 'opponent-' + mark : mark);
+    }).join('') +
       '</div>' : '<span class="avatar" aria-hidden="true">' + escape(player.name[0]) + '</span>') +
     '<span class="seat-name">' + escape(player.name) + '</span><span class="seat-stack">' + dollar(player.stack) + '</span>' +
-    bank + role + '</div>' + (label ? '<span class="seat-action">' + escape(label) + '</span>' : '') + '</div>';
+    bank + role + '</div>' + (label ? '<span class="seat-action" title="' + escape(label) + '">' + escape(label) + '</span>' : '') + '</div>';
 }
 
 function resultText(view) {
@@ -277,6 +307,8 @@ function renderCombination(combo, view) {
 function renderTable() {
   const view = session ? tableView(session) : null;
   const combo = view ? playerCombination(view.seats[HERO].cards, view.board) : null;
+  const winners = winningCombinations(view);
+  const boardCombo = winners.size && !view.result.payouts[HERO] ? null : combo;
   const money = view ? tableMoney(session.hand) : null;
   const logical = view?.seats ?? Array(6).fill(null);
   const order = view?.seats.filter(Boolean).map(player => player.seat) ?? [];
@@ -284,7 +316,7 @@ function renderTable() {
     order.length === 4 ? [0, 1, 3, 5] : order.length === 5 ? [0, 1, 2, 4, 5] : [0, 1, 2, 3, 4, 5];
   for (const [slot, location] of locations.entries()) {
     const seat = view ? order[mapped.indexOf(slot)] : slot;
-    const markup = seat === undefined ? '' : seatMarkup(logical[seat], seat, location, view, combo);
+    const markup = seat === undefined ? '' : seatMarkup(logical[seat], seat, location, view, combo, winners.get(seat));
     const previous = seatMarkupBySlot.get(slot);
     if (previous?.markup === markup) continue;
     if (markup === '') {
@@ -306,7 +338,7 @@ function renderTable() {
   $('hand-number').textContent = session ? 'HAND ' + String(session.handNumber).padStart(2, '0') : 'TABLE READY';
   $('blinds').textContent = session ? dollar(session.sb) + ' / ' + dollar(session.bb) + ' BLINDS' : 'BLINDS ASSIGNED AT START';
   $('street-name').textContent = view ? view.result ? view.result.showdown ? 'Showdown' : 'Hand complete' : STREETS[view.street] : 'Waiting for a session';
-  renderBoard(view, combo);
+  renderBoard(view, boardCombo, winners);
   renderTableMoney(money, view, mapped, order);
   renderCombination(combo, view);
   const roster = session?.handNumber > 1 && (
@@ -660,6 +692,8 @@ document.addEventListener('keydown', () => tableAudio.unlock(), { once: true, ca
 $('rank-guide').innerHTML = HAND_GUIDE.map(item =>
   '<li><div><strong>' + item.name + '</strong><p>' + item.description + '</p></div><div class="mini-cards">' +
   item.cards.map(card => cardMarkup(card)).join('') + '</div></li>').join('');
+
+for (const details of document.querySelectorAll('[data-animated-disclosure]')) animateDisclosure(details);
 
 restore();
 render();

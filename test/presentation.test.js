@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { RANKS, rankHand, handName } from '../web/cards.js';
-import { HAND_GUIDE, normalizeSettings, chipBreakdown, playerCombination, tableMoney } from '../web/presentation.js';
+import { HAND_GUIDE, normalizeSettings, chipBreakdown, playerCombination, tableMoney, winningCombinations } from '../web/presentation.js';
 
 const parse = cards => cards.split(' ').map(card => 'shdc'.indexOf(card[1]) * 13 + RANKS.indexOf(card[0]));
 
@@ -52,4 +52,20 @@ test('chips preserve every cent in available stacks, wagers and pot', () => {
 test('saved audio and visual preferences are independently normalized', () => {
   assert.deepEqual(normalizeSettings({ music: false, sound: true, chips: false, highlight: 'false' }),
     { music: false, sound: true, chips: false, highlight: true });
+});
+
+test('showdown highlights use revealed non-player winners, including side pots', () => {
+  const view = {
+    board: parse('As 8d 4s Qh 2c'),
+    seats: [
+      { cards: parse('Kh Jc') }, { cards: parse('Ah Ad') }, { cards: parse('Qs Qd') },
+      { cards: parse('7h 7d') }, { cards: null }
+    ],
+    result: { showdown: true, revealed: [0, 1, 2, 3], payouts: [0, 600, 150, 0, 0] }
+  };
+  const winners = winningCombinations(view);
+  assert.deepEqual([...winners.keys()], [1, 2]);
+  assert.deepEqual(winners.get(1).made, parse('Ah Ad As'));
+  assert.deepEqual(winners.get(2).made, parse('Qs Qd Qh'));
+  assert.equal(winningCombinations({ ...view, result: { ...view.result, showdown: false } }).size, 0);
 });

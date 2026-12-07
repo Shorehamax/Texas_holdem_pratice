@@ -1,5 +1,5 @@
 import { HANDS, handName, rankHand } from './cards.js';
-import { potSize } from './engine.js';
+import { HERO, potSize } from './engine.js';
 
 export const DEFAULT_SETTINGS = Object.freeze({ music: true, sound: true, chips: true, highlight: true });
 
@@ -89,4 +89,14 @@ export function playerCombination(hole, board) {
   const made = [0, 1, 2, 3, 7].includes(category) ? best.cards.filter(card =>
     card % 13 === first || (category === 2 && card % 13 === second)) : best.cards;
   return { ...best, made, combinations, boardPlays: best.holeCount === 0 };
+}
+
+export function winningCombinations(view) {
+  const hands = new Map();
+  if (!view?.result?.showdown) return hands;
+  for (const seat of view.result.revealed) {
+    if (seat === HERO || !view.result.payouts[seat] || !view.seats[seat]?.cards) continue;
+    hands.set(seat, playerCombination(view.seats[seat].cards, view.board));
+  }
+  return hands;
 }

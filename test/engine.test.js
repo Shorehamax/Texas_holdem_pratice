@@ -127,7 +127,7 @@ test('heads-up river solver returns a legal probability distribution', async () 
   while (game.hand.street < 3) applyAction(game, { type: 'check' });
   const info = informationSet(game);
   const result = await analyze(info);
-  assert.equal(result.model, 'Heads-up river CFR');
+  assert.equal(result.model, 'Heads-up MCCFR');
   assert.ok(result.rows.every(row => Number.isFinite(row.ev) && row.frequency >= 0));
   assert.ok(Math.abs(result.rows.reduce((sum, row) => sum + row.frequency, 0) - 1) < 1e-9);
   assert.doesNotThrow(() => applyAction(game, result.mix));

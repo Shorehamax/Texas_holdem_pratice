@@ -150,6 +150,10 @@ export function actionKey(action) {
 }
 
 export function applyAction(session, action) {
+  applyBettingAction(session, action, false);
+}
+
+function applyBettingAction(session, action, searching) {
   const hand = session.hand;
   const seat = hand.actor;
   const legal = legalActions(session);
@@ -159,7 +163,7 @@ export function applyAction(session, action) {
       type === 'raise' && (!legal.canRaise || !Number.isSafeInteger(to) || to < legal.minTo || to > legal.maxTo) ||
       !['fold', 'check', 'call', 'raise'].includes(type)) throw new Error('That action is unavailable.');
 
-  const before = potSize(hand.contributions);
+  const before = searching ? 0 : potSize(hand.contributions);
   const stack = session.players[seat].stack;
   const faced = legal.toCall;
   hand.pending = hand.pending.filter(other => other !== seat);
@@ -172,18 +176,25 @@ export function applyAction(session, action) {
     hand.pending = hand.seats.filter(other => other !== seat && able(session, other) && hand.wagers[other] < to);
   }
   hand.lastFaced[seat] = hand.current;
-  const item = {
-    seat, name: session.players[seat].name, street: hand.street, type, to: hand.wagers[seat],
-    paid: stack - session.players[seat].stack, pot: before, faced, stack
-  };
-  hand.history.push(item);
-  hand.latest[seat] = item;
-  advance(session, seat);
+  if (!searching) {
+    const item = {
+      seat, name: session.players[seat].name, street: hand.street, type, to: hand.wagers[seat],
+      paid: stack - session.players[seat].stack, pot: before, faced, stack
+    };
+    hand.history.push(item);
+    hand.latest[seat] = item;
+  }
+  advance(session, seat, searching);
 }
 
-function advance(session, after) {
+function finishBetting(session, searching) {
+  if (searching) session.hand.actor = null;
+  else settle(session);
+}
+
+function advance(session, after, searching = false) {
   const hand = session.hand;
-  if (active(session).length === 1) return settle(session);
+  if (active(session).length === 1) return finishBetting(session, searching);
   const actors = active(session).filter(seat => able(session, seat));
   hand.pending = hand.pending.filter(seat => actors.includes(seat));
   if (actors.length <= 1) {
@@ -193,18 +204,19 @@ function advance(session, after) {
       hand.actor = actors[0];
       return;
     }
-    while (hand.street < 3) reveal(hand);
-    return settle(session);
+    if (!searching) while (hand.street < 3) reveal(hand);
+    return finishBetting(session, searching);
   }
   if (hand.pending.length) {
     hand.actor = nextSeat(after, hand.pending);
     return;
   }
-  if (hand.street === 3) return settle(session);
-  reveal(hand);
+  if (hand.street === 3) return finishBetting(session, searching);
+  if (searching) hand.street++;
+  else reveal(hand);
   hand.wagers.fill(0);
   hand.lastFaced.fill(null);
-  hand.latest.fill(null);
+  if (!searching) hand.latest.fill(null);
   hand.current = 0;
   hand.increment = session.bb;
   hand.pending = actors;
@@ -227,9 +239,8 @@ export function returnUncalled(contributions) {
   return { seat: sorted[0].seat, amount };
 }
 
-export function awardPots(contributions, activeSeats, ranks, button) {
-  const payouts = contributions.map(() => 0);
-  const pots = [];
+export function potLayers(contributions, activeSeats) {
+  const layers = [];
   const levels = [...new Set(contributions.filter(Boolean))].sort((a, b) => a - b);
   let previous = 0;
   for (const level of levels) {
@@ -238,6 +249,15 @@ export function awardPots(contributions, activeSeats, ranks, button) {
     const size = (level - previous) * participants.length;
     previous = level;
     if (!eligible.length) throw new Error('Pot has no eligible player.');
+    layers.push({ size, eligible });
+  }
+  return layers;
+}
+
+export function awardPots(contributions, activeSeats, ranks, button) {
+  const payouts = contributions.map(() => 0);
+  const pots = [];
+  for (const { size, eligible } of potLayers(contributions, activeSeats)) {
     const best = Math.max(...eligible.map(seat => ranks[seat]));
     const winners = eligible.filter(seat => ranks[seat] === best);
     winners.sort((a, b) => ((a - button + MAX_SEATS - 1) % MAX_SEATS) - ((b - button + MAX_SEATS - 1) % MAX_SEATS));
@@ -280,6 +300,7 @@ export function informationSet(session, seat = session.hand.actor) {
     button: session.button, seats: [...hand.seats], rivals: active(session).filter(other => other !== seat).sort((a, b) => (a - seat + MAX_SEATS) % MAX_SEATS - (b - seat + MAX_SEATS) % MAX_SEATS),
     stacks: session.players.map(player => player?.stack ?? 0), wagers: [...hand.wagers],
     contributions: [...hand.contributions], legal: legalActions(session),
+    pending: [...hand.pending], lastFaced: [...hand.lastFaced],
     handNumber: session.handNumber, history: hand.history.map(record => ({ ...record }))
   };
 }
@@ -292,4 +313,29 @@ export function tableView(session) {
     role: seat === session.button ? seat === hand.small ? 'D/SB' : 'D' : seat === hand.small ? 'SB' : seat === hand.big ? 'BB' : null
   } : null);
   return { seats, pot: potSize(hand.contributions), board: [...hand.board], street: hand.street, actor: hand.actor, result: hand.result };
+}
+
+// Public betting state for a search branch. No hole cards or deck are involved.
+export function searchPosition(info) {
+  const live = [info.seat, ...info.rivals];
+  return {
+    bb: info.bb, button: info.button, players: info.stacks.map(stack => ({ stack })),
+    hand: {
+      seats: info.seats, actor: info.seat, street: info.street, pending: info.pending,
+      lastFaced: info.lastFaced, current: info.legal.current, increment: info.legal.increment,
+      contributions: info.contributions, wagers: info.wagers,
+      folded: info.stacks.map((_, seat) => !live.includes(seat))
+    }
+  };
+}
+
+export function searchStep(position, action) {
+  const hand = position.hand;
+  const branch = {
+    ...position, players: position.players.map(player => ({ stack: player.stack })),
+    hand: { ...hand, contributions: [...hand.contributions], wagers: [...hand.wagers],
+      folded: [...hand.folded], lastFaced: [...hand.lastFaced] }
+  };
+  applyBettingAction(branch, action, true);
+  return branch;
 }
