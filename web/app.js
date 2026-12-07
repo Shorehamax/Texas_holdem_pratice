@@ -17,7 +17,7 @@ const dollar = cents => (cents % 100 === 0 ? MONEY : CENTS).format(cents / 100);
 const signed = cents => (cents < 0 ? '−' : cents > 0 ? '+' : '') + dollar(Math.abs(cents));
 const bbValue = value => (value >= 0 ? '+' : '−') + Math.abs(value).toFixed(2) + ' bb';
 const escape = value => String(value).replace(/[&<>"]/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[char]);
-const locations = [[50, 90], [12, 63], [19, 25], [50, 15], [81, 25], [88, 63]];
+const seatColumns = [50, 12, 19, 50, 81, 88];
 const colors = ['#365447', '#555242', '#4d5251', '#36585a', '#504335', '#4e5141'];
 
 let session = null;
@@ -177,7 +177,7 @@ function cardMarkup(card, kind = 'empty', index = null, highlight = '') {
   const classes = ['card', (suit === 1 || suit === 2) && 'red', index !== null && 'arrive',
     highlight && 'is-' + highlight].filter(Boolean).join(' ');
   return '<span class="' + classes + '"' + (index !== null ? ' style="--delay:' + (index * 52) + 'ms"' : '') +
-    ' role="img" data-card-name="' + name + ' of ' + suitName + '" aria-label="' + name + ' of ' + suitName + highlightLabel(highlight) + '"><b>' + (value === 'T' ? '10' : value) +
+    ' role="img" data-card-name="' + name + ' of ' + suitName + '" data-highlight="' + highlight + '" aria-label="' + name + ' of ' + suitName + highlightLabel(highlight) + '"><b>' + (value === 'T' ? '10' : value) +
     '</b><i class="card-corner" aria-hidden="true">' + SUITS[suit] + '</i><i class="card-pip" aria-hidden="true">' + SUITS[suit] + '</i></span>';
 }
 
@@ -207,9 +207,17 @@ function boardHighlight(card, combo, winners) {
   return 'opponent-' + opponent;
 }
 
-function renderBoard(view, combo, winners) {
+function updateCardHighlight(card, highlight) {
+  const previous = card.dataset.highlight ?? '';
+  if (previous === highlight) return;
+  if (previous) card.classList.remove('is-' + previous);
+  if (highlight) card.classList.add('is-' + highlight);
+  card.dataset.highlight = highlight;
+  card.setAttribute('aria-label', card.dataset.cardName + highlightLabel(highlight));
+}
+
+function renderBoard(view, combo, winners, handKey) {
   const board = view?.board ?? [];
-  const handKey = session ? session.seed + ':' + session.handNumber : '';
   const boardNode = $('board');
   if (handKey !== boardKey) boardNode.replaceChildren();
   for (let index = 0; index < 5; index++) {
@@ -217,19 +225,13 @@ function renderBoard(view, combo, winners) {
     const highlight = boardHighlight(card, combo, winners);
     const existing = boardNode.children[index];
     if (existing?.dataset.card === String(card)) {
-      const previous = existing.dataset.highlight;
-      if (previous === highlight) continue;
-      if (previous) existing.classList.remove('is-' + previous);
-      if (highlight) existing.classList.add('is-' + highlight);
-      existing.dataset.highlight = highlight;
-      existing.setAttribute('aria-label', existing.dataset.cardName + highlightLabel(highlight));
+      updateCardHighlight(existing, highlight);
       continue;
     }
     const template = document.createElement('template');
     template.innerHTML = cardMarkup(card, 'empty', card !== null ? index : null, highlight);
     const next = template.content.firstChild;
     next.dataset.card = String(card);
-    next.dataset.highlight = highlight;
     if (existing) existing.replaceWith(next);
     else boardNode.append(next);
   }
@@ -237,9 +239,7 @@ function renderBoard(view, combo, winners) {
 }
 
 function seatMarkup(player, index, slot, view, combo, winningHand, revealAll) {
-  const location = locations[slot];
-  const [x, y] = location;
-  const style = ' data-slot="' + slot + '" style="--x:' + x + '%;--y:' + y + '%;--avatar:' + colors[index] + '"';
+  const style = ' data-slot="' + slot + '" style="--x:' + seatColumns[slot] + '%;--avatar:' + colors[index] + '"';
   if (!player) {
     return index === HERO
       ? '<div class="seat empty-seat"' + style + '><div class="seat-body"><span class="seat-name">Your seat</span></div></div>'
@@ -261,14 +261,51 @@ function seatMarkup(player, index, slot, view, combo, winningHand, revealAll) {
   const wager = player.wager ? '<div class="table-wager" data-slot="' + slot + '">' +
     (preferences.chips ? chipsMarkup(player.wager, player.name + ' wager') : '') +
     '<strong aria-label="' + escape(player.name + ' wager ' + dollar(player.wager)) + '">' + dollar(player.wager) + '</strong></div>' : '';
-  return '<div class="' + classes + '"' + style + '><div class="seat-body">' +
-    (shown ? '<div class="hole">' + shown.map(card => {
-      const mark = preferences.highlight && highlightOf(card, index === HERO ? combo : winningHand);
-      return cardMarkup(card, 'back', null, mark && index !== HERO ? 'opponent-' + mark : mark);
-    }).join('') +
-      '</div>' : '<span class="avatar" aria-hidden="true">' + escape(player.name[0]) + '</span>') +
+  const cards = shown ? '<div class="hole">' + shown.map(card => {
+    const mark = preferences.highlight && highlightOf(card, index === HERO ? combo : winningHand);
+    return cardMarkup(card, 'back', null, mark && index !== HERO ? 'opponent-' + mark : mark);
+  }).join('') + '</div>' : '';
+  const avatar = shown ? '' : '<span class="avatar" aria-hidden="true">' + escape(player.name[0]) + '</span>';
+  return '<div class="' + classes + '"' + style + '>' + cards + '<div class="seat-body">' + avatar +
     '<span class="seat-name">' + escape(player.name) + '</span><span class="seat-stack">' + dollar(player.stack) + '</span>' +
     bank + role + '</div>' + (action || wager ? '<div class="seat-meta">' + action + wager + '</div>' : '') + '</div>';
+}
+
+function syncSeatPart(parent, current, next, before = null) {
+  if (current?.isEqualNode(next)) return;
+  if (!next) current?.remove();
+  else if (current) current.replaceWith(next);
+  else parent.insertBefore(next, before);
+}
+
+function updateSeat(current, next, newHand) {
+  if (current.className !== next.className) current.className = next.className;
+  if (current.style.cssText !== next.style.cssText) current.style.cssText = next.style.cssText;
+
+  const hole = current.querySelector('.hole');
+  const nextHole = next.querySelector('.hole');
+  const nextCards = [...(nextHole?.children ?? [])];
+  if (!newHand && hole && nextHole && hole.children.length === nextCards.length &&
+      nextCards.every((card, index) => card.dataset.cardName === hole.children[index].dataset.cardName)) {
+    nextCards.forEach((card, index) => updateCardHighlight(hole.children[index], card.dataset.highlight ?? ''));
+  } else if (nextHole) {
+    nextHole.classList.add('fresh-hole');
+    if (hole) hole.replaceWith(nextHole);
+    else current.prepend(nextHole);
+  } else {
+    hole?.remove();
+  }
+
+  syncSeatPart(current, current.querySelector('.seat-body'), next.querySelector('.seat-body'));
+  const meta = current.querySelector('.seat-meta');
+  const nextMeta = next.querySelector('.seat-meta');
+  if (meta && nextMeta) {
+    const wager = meta.querySelector('.table-wager');
+    syncSeatPart(meta, meta.querySelector('.seat-action'), nextMeta.querySelector('.seat-action'), wager);
+    syncSeatPart(meta, wager, nextMeta.querySelector('.table-wager'));
+  } else {
+    syncSeatPart(current, meta, nextMeta);
+  }
 }
 
 function resultText(view) {
@@ -336,11 +373,13 @@ function renderTable() {
   const order = view?.seats.filter(Boolean).map(player => player.seat) ?? [];
   const mapped = order.length === 2 ? [0, 3] : order.length === 3 ? [0, 2, 4] :
     order.length === 4 ? [0, 1, 3, 5] : order.length === 5 ? [0, 1, 2, 4, 5] : [0, 1, 2, 3, 4, 5];
-  for (const [slot] of locations.entries()) {
+  const handKey = session ? (replay ? 'replay:' + replay.log.id : 'live:' + (journal?.id ?? session.seed)) + ':' + session.handNumber : '';
+  const newHand = boardKey !== handKey;
+  for (const [slot] of seatColumns.entries()) {
     const seat = view ? order[mapped.indexOf(slot)] : slot;
     const markup = seat === undefined ? '' : seatMarkup(logical[seat], seat, slot, view, combo, winners.get(seat), revealAll);
     const previous = seatMarkupBySlot.get(slot);
-    if (previous?.markup === markup) continue;
+    if (previous?.markup === markup && !newHand) continue;
     if (markup === '') {
       previous?.node.remove();
       seatMarkupBySlot.delete(slot);
@@ -348,22 +387,19 @@ function renderTable() {
     }
     const template = document.createElement('template');
     template.innerHTML = markup;
-    const node = template.content.firstChild;
-    const oldCards = previous?.node.querySelector('.hole');
-    const newCards = node.querySelector('.hole');
-    if (oldCards && newCards && oldCards.innerHTML === newCards.innerHTML) newCards.replaceWith(oldCards);
-    else if (newCards) newCards.classList.add('fresh-hole');
-    const oldWager = previous?.node.querySelector('.table-wager');
-    const newWager = node.querySelector('.table-wager');
-    if (oldWager && newWager && oldWager.innerHTML === newWager.innerHTML) newWager.replaceWith(oldWager);
-    if (previous) previous.node.replaceWith(node);
-    else $('seats').append(node);
-    seatMarkupBySlot.set(slot, { markup, node });
+    const next = template.content.firstChild;
+    if (previous) {
+      updateSeat(previous.node, next, newHand);
+    } else {
+      next.querySelector('.hole')?.classList.add('fresh-hole');
+      $('seats').append(next);
+    }
+    seatMarkupBySlot.set(slot, { markup, node: previous?.node ?? next });
   }
   $('hand-number').textContent = session ? 'HAND ' + String(session.handNumber).padStart(2, '0') : 'TABLE READY';
   $('blinds').textContent = session ? dollar(session.sb) + ' / ' + dollar(session.bb) + ' BLINDS' : 'BLINDS ASSIGNED AT START';
   $('street-name').textContent = view ? view.result ? view.result.showdown ? 'Showdown' : 'Hand complete' : STREETS[view.street] : 'Waiting for a session';
-  renderBoard(view, boardCombo, winners);
+  renderBoard(view, boardCombo, winners, handKey);
   renderTableMoney(money);
   renderCombination(combo, view);
   const roster = session?.handNumber > 1 && (
