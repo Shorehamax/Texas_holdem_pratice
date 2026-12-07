@@ -1,0 +1,146 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { DECK, handName, pack, randomStream, rankHand, shuffle } from '../web/cards.js';
+import {
+  applyAction, awardPots, createSession, informationSet, legalActions, nextHand, potSize, returnUncalled
+} from '../web/engine.js';
+import { analyze, candidates, grade } from '../web/strategy.js';
+
+const total = game => game.players.reduce((sum, player) => sum + (player?.stack ?? 0), 0);
+const sim = (seed, opponents = 1, target = 1_000_000) => createSession({ mode: 'simulation', target, opponents, seed });
+
+test('seven-card evaluator handles royal flush, wheel, double-trips full house and kickers', () => {
+  assert.equal(handName(rankHand([8, 9, 10, 11, 12, 21, 24])), 'Royal flush');
+  assert.equal(rankHand([12, 13, 27, 41, 3, 22, 32]), pack(4, [5]));
+  assert.equal(rankHand([12, 25, 38, 11, 24, 37, 8]), pack(6, [14, 13]));
+  assert.equal(rankHand([11, 24, 6, 16, 39, 12, 9]), pack(1, [13, 14, 11, 8]));
+});
+
+test('simulation target starts at exactly one tenth, protects minimum, and randomizes NPC stacks', () => {
+  const game = sim(120, 5, 1_000_100);
+  assert.equal(game.startingStack, 100_010);
+  assert.equal(game.players.filter(Boolean).length, 6);
+  assert.notEqual(game.players[1].stack, game.players[2].stack);
+  assert.throws(() => sim(150, 1, 999_900), /target/);
+  assert.throws(() => sim(150, 6), /opponents/);
+  assert.deepEqual(sim(120, 5, 1_000_100), game);
+});
+
+test('heads-up button posts small blind and has the first decision; BB can check a limp', () => {
+  const game = sim(100);
+  assert.equal(game.hand.actor, game.button);
+  assert.equal(game.hand.small, game.button);
+  const hero = game.hand.actor;
+  assert.equal(legalActions(game).toCall, game.bb - game.sb);
+  applyAction(game, { type: 'call' });
+  assert.equal(game.hand.actor, game.hand.big);
+  assert.equal(legalActions(game).toCall, 0);
+  applyAction(game, { type: 'check' });
+  assert.equal(game.hand.actor, game.hand.big);
+  assert.notEqual(game.hand.actor, hero);
+  assert.equal(game.hand.board.length, 3);
+});
+
+test('short all-in does not reopen action for a player who already called', () => {
+  const game = sim(36, 2);
+  const original = game.hand.actor;
+  const small = game.hand.small;
+  game.players[small].stack = game.bb * 1.5 - game.sb;
+  applyAction(game, { type: 'call' });
+  assert.equal(game.hand.actor, small);
+  assert.equal(legalActions(game).minTo, game.bb * 1.5);
+  applyAction(game, { type: 'raise', to: game.bb * 1.5 });
+  assert.equal(legalActions(game).canRaise, true);
+  applyAction(game, { type: 'call' });
+  assert.equal(game.hand.actor, original);
+  assert.equal(legalActions(game).canRaise, false);
+  assert.throws(() => applyAction(game, { type: 'raise', to: game.bb * 4 }), /unavailable/);
+  applyAction(game, { type: 'call' });
+  assert.equal(game.hand.street, 1);
+});
+
+test('side pots, unmatched refunds, and odd cents are conserved', () => {
+  const contributions = [40, 100, 100, 0, 0, 0];
+  assert.deepEqual(awardPots(contributions, [0, 1, 2], [9, 5, 4, 0, 0, 0], 2).payouts, [120, 120, 0, 0, 0, 0]);
+  assert.deepEqual(returnUncalled([40, 90, 100, 0, 0, 0]), { seat: 2, amount: 10 });
+  assert.deepEqual(awardPots([1, 1, 1, 0, 0, 0], [0, 2], [9, 0, 9, 0, 0, 0], 2).payouts, [2, 0, 1, 0, 0, 0]);
+});
+
+test('an empty table gets a fresh opponent, with a separate identity, during a bankroll run', () => {
+  const game = sim(41);
+  const player = game.players[1];
+  applyAction(game, { type: 'fold' });
+  player.stack = 0;
+  assert.equal(nextHand(game), true);
+  assert.equal(game.leaves[0].busted, true);
+  assert.ok(game.players[1].stack > 0);
+  assert.notEqual(game.players[1].id, player.id);
+});
+
+test('random legal hands settle and conserve every chip through showdown', () => {
+  const random = randomStream(8829);
+  for (let index = 0; index < 260; index++) {
+    const game = sim(index, index % 5 + 1);
+    const initial = total(game) + potSize(game.hand.contributions);
+    let moves = 0;
+    while (!game.hand.result && moves++ < 120) {
+      const info = informationSet(game);
+      const choices = candidates(info);
+      applyAction(game, choices[Math.floor(random() * choices.length)]);
+      assert.equal(total(game) + (game.hand.result ? 0 : potSize(game.hand.contributions)), initial);
+    }
+    assert.ok(game.hand.result, 'Hand must reach a result');
+    const cards = [...game.hand.hole.filter(Boolean).flat(), ...game.hand.board];
+    assert.equal(new Set(cards).size, cards.length);
+  }
+});
+
+test('information sets exclude other private cards and future board cards', () => {
+  const game = sim(44, 4);
+  const before = informationSet(game);
+  game.hand.deck.reverse();
+  for (const rival of before.rivals) game.hand.hole[rival].reverse();
+  assert.deepEqual(informationSet(game), before);
+  assert.equal(before.hole.length, 2);
+  assert.deepEqual(before.board, []);
+  assert.equal(before.deck, undefined);
+});
+
+test('the coach replaces material mistakes and reports actual action EV estimates', async () => {
+  const game = sim(411, 2);
+  const info = informationSet(game);
+  const result = await analyze(info);
+  assert.ok(result.rows.every(row => Number.isFinite(row.ev)));
+  assert.ok(result.equity >= 0 && result.equity <= 1);
+  const best = result.rows[0];
+  const worst = result.rows.at(-1);
+  assert.equal(grade(info, best.action, result).corrected, false);
+  assert.equal(grade(info, worst.action, result).corrected, true);
+  assert.deepEqual(grade(info, worst.action, result).applied, best.action);
+});
+
+test('heads-up river solver returns a legal probability distribution', async () => {
+  const game = sim(32);
+  applyAction(game, { type: 'call' });
+  while (game.hand.street < 3) applyAction(game, { type: 'check' });
+  const info = informationSet(game);
+  const result = await analyze(info);
+  assert.equal(result.model, 'Heads-up river CFR');
+  assert.ok(result.rows.every(row => Number.isFinite(row.ev) && row.frequency >= 0));
+  assert.ok(Math.abs(result.rows.reduce((sum, row) => sum + row.frequency, 0) - 1) < 1e-9);
+  assert.doesNotThrow(() => applyAction(game, result.mix));
+});
+
+const binary = process.platform === 'win32' ? 'native-bin/riverline-rank.exe' : './native-bin/riverline-rank';
+test('native batch and portable hand ranking agree', { skip: !existsSync(binary) }, () => {
+  const random = randomStream(177);
+  const deals = Array.from({ length: 1400 }, () => shuffle([...DECK], random).slice(0, 7));
+  const input = Buffer.alloc(4 + deals.length * 7);
+  input.writeUInt32LE(deals.length);
+  input.set(deals.flat(), 4);
+  const result = spawnSync(binary, { input, encoding: 'utf8', timeout: 5000 });
+  assert.equal(result.status, 0);
+  assert.deepEqual(JSON.parse(result.stdout).ranks, deals.map(rankHand));
+});

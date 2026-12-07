@@ -1,0 +1,15 @@
+node_modules/
+dist/
+release/
+native-build/
+native-bin/
+.openai/
+.env
+.env.*
+*.log
+*.tgz
+*.tar.gz
+*.zip
+.DS_Store
+Thumbs.db
+.build-cache/

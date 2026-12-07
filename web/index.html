@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0c1411">
+  <meta name="description" content="Practice No-Limit Texas Hold’em with decision coaching or chase a virtual bankroll target.">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Riverline · Texas Hold’em Trainer</title>
+  <link rel="icon" href="./assets/logo.png">
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="logo">
+      <img src="./assets/logo.png" alt="" width="36" height="36">
+      <span>Riverline<span class="brand-divider">/</span><small>Hold’em trainer</small></span>
+    </div>
+    <nav class="mode-switch" aria-label="Game mode">
+      <button type="button" data-mode="practice" aria-pressed="true">Practice</button>
+      <button type="button" data-mode="simulation" aria-pressed="false">Simulation</button>
+    </nav>
+    <span class="play-money"><i></i> Virtual chips</span>
+  </header>
+  <main class="workspace">
+    <header class="room-header">
+      <div>
+        <p class="kicker" id="room-format">NO-LIMIT TEXAS HOLD’EM</p>
+        <h1 id="room-title">Practice table</h1>
+      </div>
+      <div class="room-tools">
+        <span id="backend" class="backend">CPU strategy</span>
+        <button type="button" class="button secondary small" id="new-session" hidden>New session</button>
+      </div>
+    </header>
+    <div class="room-grid">
+      <section class="play-column" aria-label="Poker table and decisions">
+        <div class="table-box">
+          <div class="table-meta"><span id="hand-number">TABLE READY</span><span id="blinds">BLINDS ASSIGNED AT START</span></div>
+          <div class="table-layout">
+            <div class="felt" aria-hidden="true"><span class="felt-mark">RIVERLINE</span></div>
+            <div class="community">
+              <div class="pot" id="pot">
+                <span class="chip-icon" aria-hidden="true">◉</span>
+                <span>Pot</span> <strong id="pot-value">$0</strong>
+              </div>
+              <div class="board" id="board" aria-label="Community cards"></div>
+              <span id="street-name" class="street-name">Waiting for a session</span>
+            </div>
+            <div class="seats" id="seats"></div>
+          </div>
+          <div id="table-note" class="table-note" role="status">Start a practice session to take your seat.</div>
+        </div>
+        <div class="action-dock" id="action-dock">
+          <div class="action-context">
+            <p id="action-label" class="kicker">YOUR ACTION</p>
+            <strong id="action-status">Waiting to deal</strong>
+          </div>
+          <div class="action-buttons">
+            <button type="button" id="fold" class="button fold" disabled>Fold <kbd>F</kbd></button>
+            <button type="button" id="passive" class="button secondary" disabled>Check <kbd>C</kbd></button>
+            <button type="button" id="show-raise" class="button primary" disabled>Bet / Raise <kbd>R</kbd></button>
+            <button type="button" id="retry" class="button secondary" hidden>Resume hand</button>
+            <button type="button" id="next-hand" class="button primary" hidden>Deal next hand</button>
+          </div>
+          <form class="raise-controls" id="raise-controls" hidden>
+            <div class="raise-top">
+              <label for="raise-amount" id="raise-label">Raise to</label>
+              <div class="money-input"><span>$</span><input type="number" id="raise-amount" step=".01" required></div>
+            </div>
+            <input type="range" id="raise-range" aria-label="Bet or raise size" step="1">
+            <div class="size-actions">
+              <div class="presets">
+                <button type="button" class="button secondary small" data-size="min">Min</button>
+                <button type="button" class="button secondary small" data-size=".5">½ pot</button>
+                <button type="button" class="button secondary small" data-size="1">Pot</button>
+                <button type="button" class="button secondary small" data-size="max">All-in</button>
+              </div>
+              <button type="submit" class="button primary">Confirm</button>
+            </div>
+          </form>
+        </div>
+      </section>
+      <aside class="side-column" aria-label="Session details">
+        <form id="setup" class="panel setup">
+          <div class="panel-heading">
+            <span class="panel-icon" aria-hidden="true" id="setup-icon">♠</span>
+            <div><h2 id="setup-heading">Practice session</h2><p id="setup-subheading">Coached play</p></div>
+          </div>
+          <div id="practice-fields">
+            <p>Make your decision, see the estimated EV, and continue with the coach’s move when the engine finds a material mistake.</p>
+            <dl class="settings-list"><div><dt>Table size</dt><dd>2–6 players</dd></div><div><dt>Starting stacks</dt><dd>Randomized</dd></div></dl>
+          </div>
+          <div id="simulation-fields" hidden>
+            <p>Build your stack to the target. Opponents can join, leave, or bust between hands.</p>
+            <label class="field-label" for="target">Target bankroll</label>
+            <div class="money-input"><span>$</span><input id="target" type="number" min="10000" max="100000000" step="1" value="10000" required></div>
+            <label class="field-label" for="opponents">NPC seats</label>
+            <select id="opponents"><option value="1">1 opponent · Heads-up</option><option value="2">2 opponents</option><option value="3" selected>3 opponents</option><option value="4">4 opponents</option><option value="5">5 opponents · Six-max</option></select>
+            <dl class="settings-list starting"><div><dt>Your opening stack</dt><dd id="starting-preview">$1,000</dd></div></dl>
+          </div>
+          <button class="button primary launch" id="launch" type="submit">Start practice</button>
+          <p id="setup-error" class="status-error" role="alert" hidden></p>
+        </form>
+        <section class="panel session-panel" id="session-panel" hidden>
+          <div class="panel-heading">
+            <span class="panel-icon" aria-hidden="true" id="stats-icon">♠</span>
+            <div><h2 id="stats-title">Session</h2><p id="stats-caption">Active table</p></div>
+          </div>
+          <div class="bankroll">
+            <span>Your stack</span>
+            <strong id="stack-value">$0</strong>
+            <span id="stack-change" class="stack-change"></span>
+          </div>
+          <div id="goal-block" class="goal-block" hidden>
+            <div><span>Target</span><strong id="goal-value"></strong></div>
+            <progress id="goal-progress" max="100" value="10" aria-label="Progress toward the bankroll target"></progress>
+          </div>
+          <dl class="settings-list" id="session-stats"></dl>
+        </section>
+        <section class="panel coach-panel" id="coach" hidden>
+          <div class="panel-heading"><span class="panel-icon" aria-hidden="true">◆</span><div><h2>Decision review</h2><p id="coach-model">Engine estimate</p></div></div>
+          <div id="coach-body"><p>Your next decision will appear here.</p></div>
+        </section>
+        <details class="panel hand-log" id="hand-log" hidden>
+          <summary>Hand history</summary>
+          <ol id="log-items"></ol>
+        </details>
+        <div class="method">
+          <span>STRATEGY</span>
+          <p>Heads-up river resolving and range-based simulation. Values are estimates for the game model.</p>
+        </div>
+      </aside>
+    </div>
+  </main>
+</body>
+</html>
