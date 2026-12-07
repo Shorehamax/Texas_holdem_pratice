@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#0c1411">
+  <meta name="theme-color" content="#14141d">
   <meta name="description" content="Practice No-Limit Texas Hold’em with decision coaching or chase a virtual bankroll target.">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>Riverline · Texas Hold’em Trainer</title>
@@ -21,7 +21,10 @@
       <button type="button" data-mode="practice" aria-pressed="true">Practice</button>
       <button type="button" data-mode="simulation" aria-pressed="false">Simulation</button>
     </nav>
-    <span class="play-money"><i></i> Virtual chips</span>
+    <div class="top-tools">
+      <span class="play-money">Virtual chips</span>
+      <button type="button" id="open-settings" class="button settings-button" aria-haspopup="dialog"><span aria-hidden="true">⚙</span> Settings</button>
+    </div>
   </header>
   <main class="workspace">
     <header class="room-header">
@@ -39,18 +42,27 @@
         <div class="table-box">
           <div class="table-meta"><span id="hand-number">TABLE READY</span><span id="blinds">BLINDS ASSIGNED AT START</span></div>
           <div class="table-layout">
-            <div class="felt" aria-hidden="true"><span class="felt-mark">RIVERLINE</span></div>
+            <div class="felt" aria-hidden="true"></div>
             <div class="community">
+              <span id="street-name" class="street-name">Waiting for a session</span>
+              <div class="board" id="board" aria-label="Community cards"></div>
               <div class="pot" id="pot">
                 <span class="chip-icon" aria-hidden="true">◉</span>
-                <span>Pot</span> <strong id="pot-value">$0</strong>
+                <span id="pot-label">Total pot</span> <strong id="pot-value">$0</strong>
               </div>
-              <div class="board" id="board" aria-label="Community cards"></div>
-              <span id="street-name" class="street-name">Waiting for a session</span>
+              <div id="collected-pile" class="collected-pile" hidden></div>
             </div>
             <div class="seats" id="seats"></div>
+            <div class="wager-layer" id="wager-layer"></div>
           </div>
-          <div id="table-note" class="table-note" role="status">Start a practice session to take your seat.</div>
+          <div class="table-footer">
+            <div id="current-hand" class="current-hand" role="status" hidden>
+              <span class="hand-icon" aria-hidden="true">♠</span>
+              <div><span>Your hand</span><strong id="current-hand-name"></strong></div>
+              <span id="current-hand-detail" class="current-hand-detail"></span>
+            </div>
+            <div id="table-note" class="table-note" role="status">Start a practice session to take your seat.</div>
+          </div>
         </div>
         <div class="action-dock" id="action-dock">
           <div class="action-context">
@@ -119,6 +131,18 @@
           </div>
           <dl class="settings-list" id="session-stats"></dl>
         </section>
+        <details class="panel hand-guide" id="hand-guide">
+          <summary><span class="guide-icon" aria-hidden="true">♣</span><span><strong>Hand combinations</strong><small>Rankings and your available hands</small></span></summary>
+          <div class="guide-content">
+            <details class="your-combinations">
+              <summary id="combination-summary">Your five-card combinations</summary>
+              <p id="combination-empty">Available after the flop.</p>
+              <ol id="combination-list" class="combination-list"></ol>
+            </details>
+            <h3 id="guide-rank-heading">Hand rankings</h3>
+            <ol class="rank-guide" id="rank-guide" aria-labelledby="guide-rank-heading"></ol>
+          </div>
+        </details>
         <section class="panel coach-panel" id="coach" hidden>
           <div class="panel-heading"><span class="panel-icon" aria-hidden="true">◆</span><div><h2>Decision review</h2><p id="coach-model">Engine estimate</p></div></div>
           <div id="coach-body"><p>Your next decision will appear here.</p></div>
@@ -134,5 +158,36 @@
       </aside>
     </div>
   </main>
+  <dialog id="settings-dialog" class="settings-dialog" aria-labelledby="settings-heading">
+    <div class="settings-head">
+      <h2 id="settings-heading">Settings</h2>
+      <button type="button" id="close-settings" class="button close-settings" aria-label="Close settings">×</button>
+    </div>
+    <div class="settings-tabs" role="tablist" aria-label="Settings sections">
+      <button type="button" role="tab" id="preferences-tab" aria-controls="preferences-panel" aria-selected="true">Table &amp; audio</button>
+      <button type="button" role="tab" id="rules-tab" aria-controls="rules-panel" aria-selected="false" tabindex="-1">Texas Hold’em rules</button>
+    </div>
+    <section role="tabpanel" id="preferences-panel" aria-labelledby="preferences-tab">
+      <label class="setting-option"><span><strong>Background music</strong><small>A quiet lounge loop during play.</small></span><input type="checkbox" role="switch" data-preference="music"></label>
+      <label class="setting-option"><span><strong>Sound effects</strong><small>Buttons, cards, bets, chip payouts, and coach corrections.</small></span><input type="checkbox" role="switch" data-preference="sound"></label>
+      <label class="setting-option"><span><strong>Show chip stacks</strong><small>Display denomination piles for balances, bets, and the collected pot.</small></span><input type="checkbox" role="switch" data-preference="chips"></label>
+      <label class="setting-option"><span><strong>Highlight my hand</strong><small>Bright edges mark the cards that form your hand. An underline marks a kicker.</small></span><input type="checkbox" role="switch" data-preference="highlight"></label>
+    </section>
+    <section role="tabpanel" id="rules-panel" aria-labelledby="rules-tab" hidden>
+      <div class="rules-copy">
+        <h3>Make the best five-card hand</h3>
+        <p>Use any five cards from your two private cards and the community cards. You can play the board using zero private cards. If everyone else folds, you win without a showdown.</p>
+        <h3>Blinds and betting order</h3>
+        <p>The two seats left of the dealer post the small blind and big blind. The first decision starts left of the big blind. On later rounds, the first live seat left of the dealer acts first. Heads-up, the dealer posts the small blind, acts first preflop, and acts last after it.</p>
+        <h3>Four betting rounds</h3>
+        <p>After preflop, three community cards are dealt on the flop, one on the turn, and one on the river. Each deal is followed by a round of betting. Check when there is no bet to match. Bet to open the round, call to match, raise to increase the bet, or fold to give up your hand.</p>
+        <h3>No-limit raises and all-ins</h3>
+        <p>The minimum opening bet is one big blind. A full raise increases the wager by at least the previous full bet or raise amount on that street. An all-in can be smaller. A short all-in generally leaves players who already acted with a call or fold until they face a full increase.</p>
+        <h3>Showdown and side pots</h3>
+        <p>If two or more players remain after the river, the strongest five-card hand wins. Identical hands split the pot. Suits have equal value. An all-in player can win only the pots they contributed to. Extra matched chips go to a side pot, and unmatched chips are returned.</p>
+        <p class="rule-source"><a href="https://www.pokerstars.com/poker/games/texas-holdem/" target="_blank" rel="noopener noreferrer">Hold’em rule reference</a></p>
+      </div>
+    </section>
+  </dialog>
 </body>
 </html>

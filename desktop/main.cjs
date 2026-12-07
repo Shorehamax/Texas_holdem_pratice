@@ -47,7 +47,9 @@ function createWindow() {
     webPreferences: { preload: join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true }
   });
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith('https://github.com/')) shell.openExternal(url);
+    if (url.startsWith('https://github.com/') || url === 'https://www.pokerstars.com/poker/games/texas-holdem/') {
+      shell.openExternal(url);
+    }
     return { action: 'deny' };
   });
   win.webContents.on('will-navigate', (event, url) => {

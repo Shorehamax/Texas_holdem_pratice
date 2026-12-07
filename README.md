@@ -15,6 +15,10 @@ Riverline is a virtual-chip poker table for two to six players. It runs as an of
 - **Practice** randomizes the seat count, blind level, and starting stacks. The coach evaluates your actual bet size alongside the reference actions. When it finds a material gap, it plays the higher-estimated-value move and explains why. The review shows pot odds, estimated showdown equity, and per-action EV. Comparable choices are kept.
 - **Simulation** starts you with exactly 10% of a target of $10,000 or higher. Choose one to five NPC opponents. Opponents buy in for 45–160 big blinds. Between hands, solvent players sometimes leave, busted players leave immediately, and funded replacements can take empty seats. A bankroll run stays open while you have chips and remain below the goal. If the table empties, a fresh opponent joins. Both the goal and bust conditions are resolved after the hand.
 
+Open **Hand combinations** during a session for the full ranking guide and each five-card hand available from your hole cards and the board. The live hand badge names your best combination. Highlighted edges mark the cards that make it, and an underline marks a kicker.
+
+**Settings** includes a Texas Hold’em rules guide and separate switches for lounge music, table effects, chip stacks and card highlights. Audio starts after the first interaction. Chip piles represent exact denomination counts. Amounts in front of players are current-street wagers, and the middle pile contains already collected chips. **Total pot** includes both. Settings are saved locally.
+
 The table uses standard no-limit blinds, heads-up button order, full raises and short all-ins, split pots, side pots, and uncalled-bet refunds. Use **F**, **C**, or **R** to fold, check/call, or open the bet controls when keyboard focus is outside an input. Raise amounts are the total wager for that betting round.
 
 ## Run on desktop

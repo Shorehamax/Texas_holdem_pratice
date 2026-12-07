@@ -1,16 +1,20 @@
 import { RANKS, SUITS } from './cards.js';
+import { TableAudio } from './audio.js';
+import { HAND_GUIDE, chipBreakdown, normalizeSettings, playerCombination, tableMoney } from './presentation.js';
 import { HERO, STREETS, actionKey, applyAction, createSession, informationSet, legalActions, nextHand, potSize, tableView } from './engine.js';
 
 const $ = id => document.getElementById(id);
 const KEY = 'riverline-session-v1';
+const PREFERENCES = 'riverline-table-settings-v1';
 const MONEY = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 0, maximumFractionDigits: 2 });
 const CENTS = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2 });
 const dollar = cents => (cents % 100 === 0 ? MONEY : CENTS).format(cents / 100);
 const signed = cents => (cents < 0 ? '−' : cents > 0 ? '+' : '') + dollar(Math.abs(cents));
 const bbValue = value => (value >= 0 ? '+' : '−') + Math.abs(value).toFixed(2) + ' bb';
 const escape = value => String(value).replace(/[&<>"]/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[char]);
-const locations = [[50, 87], [13, 64], [19, 24], [50, 17], [81, 24], [87, 64]];
-const colors = ['#526c59', '#5c6151', '#67514e', '#426768', '#5a536f', '#65534c'];
+const locations = [[50, 88], [12, 63], [19, 25], [50, 15], [81, 25], [88, 63]];
+const wagerLocations = [[66, 78], [26, 70], [33, 31], [64, 20], [67, 31], [74, 70]];
+const colors = ['#504a72', '#596c7e', '#7a6372', '#4a6475', '#625975', '#726252'];
 
 let mode = 'practice';
 let session = null;
@@ -19,12 +23,28 @@ let generation = 0;
 let processing = false;
 let feedback = null;
 let boardKey = '';
+const seatMarkupBySlot = new Map();
+let wagerKey = '';
+let collectedKey = '';
+let guideKey = '';
+let preferences = readPreferences();
+const tableAudio = new TableAudio(preferences);
 let potKey = '';
 let note = '';
 let error = '';
 let requestId = 0;
 let worker = null;
 const pending = new Map();
+
+function readPreferences() {
+  try { return normalizeSettings(JSON.parse(localStorage.getItem(PREFERENCES))); }
+  catch { return normalizeSettings(null); }
+}
+
+function storePreferences() {
+  try { localStorage.setItem(PREFERENCES, JSON.stringify(preferences)); }
+  catch { /* preferences still apply for the current tab */ }
+}
 
 function getWorker() {
   if (worker) return worker;
@@ -89,42 +109,66 @@ function publicMove(move) {
   return move.type === 'check' ? 'Check' : 'Fold';
 }
 
-function cardMarkup(card, kind = 'empty', index = null) {
+function chipsMarkup(amount, context, miniature = false) {
+  const piles = chipBreakdown(amount);
+  if (!piles.length) return '';
+  const description = piles.map(({ count, value }) => count + ' × ' + dollar(value)).join(', ');
+  const label = context + ' ' + dollar(amount) + ' · ' + description;
+  return '<span class="chip-tray' + (miniature ? ' miniature' : '') + '" data-chip-cents="' + amount +
+    '" role="img" aria-label="' + escape(label) + '" title="' + escape(label) + '">' +
+    piles.map(pile => {
+      const height = Math.min(pile.count, miniature ? 3 : 5);
+      return '<span class="denomination chip-tone-' + pile.color + '" data-denomination="' + pile.value +
+        '" data-count="' + pile.count + '" style="--layers:' + height + '" aria-hidden="true">' +
+        '<span class="chip-disc"></span>' + (pile.count > height && !miniature ? '<span class="chip-count">×' + pile.count + '</span>' : '') +
+        '</span>';
+    }).join('') + '</span>';
+}
+
+function cardMarkup(card, kind = 'empty', index = null, highlight = '') {
   if (card === null && kind === 'empty') return '<span class="card empty" aria-hidden="true"></span>';
   if (card === null) return '<span class="card back" aria-label="Face-down card"></span>';
   const suit = Math.floor(card / 13);
   const value = RANKS[card % 13];
   const name = ({ T: 'Ten', J: 'Jack', Q: 'Queen', K: 'King', A: 'Ace' })[value] ?? value;
   const suitName = ['spades', 'hearts', 'diamonds', 'clubs'][suit];
-  return '<span class="card' + ((suit === 1 || suit === 2) ? ' red' : '') +
-    (index !== null ? ' arrive" style="--delay:' + (index * 55) + 'ms' : '') +
-    '" role="img" aria-label="' + name + ' of ' + suitName + '"><b>' + (value === 'T' ? '10' : value) +
+  const note = highlight === 'made' ? ', part of your combination' : highlight === 'kicker' ? ', kicker' : '';
+  const classes = ['card', (suit === 1 || suit === 2) && 'red', index !== null && 'arrive',
+    highlight && 'is-' + highlight].filter(Boolean).join(' ');
+  return '<span class="' + classes + '"' + (index !== null ? ' style="--delay:' + (index * 52) + 'ms"' : '') +
+    ' role="img" aria-label="' + name + ' of ' + suitName + note + '"><b>' + (value === 'T' ? '10' : value) +
     '</b><i>' + SUITS[suit] + '</i></span>';
 }
 
-function renderBoard(view) {
+function highlightOf(card, combo) {
+  if (!preferences.highlight || !combo) return '';
+  return combo.made.includes(card) ? 'made' : combo.cards.includes(card) ? 'kicker' : '';
+}
+
+function renderBoard(view, combo) {
   const board = view?.board ?? [];
-  const key = (session?.handNumber ?? 0) + ':' + board.join(',');
-  if (key === boardKey) return;
+  const handKey = session ? session.seed + ':' + session.handNumber : '';
   const boardNode = $('board');
-  const oldHand = boardKey.split(':')[0];
-  const newHand = key.split(':')[0];
-  if (oldHand !== newHand) boardNode.replaceChildren();
+  if (handKey !== boardKey) boardNode.replaceChildren();
   for (let index = 0; index < 5; index++) {
     const card = board[index] ?? null;
+    const highlight = highlightOf(card, combo);
+    const key = String(card) + ':' + highlight;
     const existing = boardNode.children[index];
-    if (existing && existing.dataset.card === String(card)) continue;
+    if (existing?.dataset.key === key) continue;
     const template = document.createElement('template');
-    template.innerHTML = cardMarkup(card, 'empty', index);
+    const shouldAnimate = card !== null && existing?.dataset.card !== String(card);
+    template.innerHTML = cardMarkup(card, 'empty', shouldAnimate ? index : null, highlight);
     const next = template.content.firstChild;
     next.dataset.card = String(card);
+    next.dataset.key = key;
     if (existing) existing.replaceWith(next);
     else boardNode.append(next);
   }
-  boardKey = key;
+  boardKey = handKey;
 }
 
-function seatMarkup(player, index, location, view) {
+function seatMarkup(player, index, location, view, combo) {
   const [x, y] = location;
   const style = ' style="--x:' + x + '%;--y:' + y + '%;--avatar:' + colors[index] + '"';
   if (!player) {
@@ -133,15 +177,20 @@ function seatMarkup(player, index, location, view) {
   }
   const facing = view.actor === index;
   const paid = view.result?.payouts[index] ?? 0;
-  const folded = player.folded;
-  const shown = player.cards ?? (!folded && !view.result ? [null, null] : null);
-  const classes = ['seat', index === HERO && 'hero', facing && 'active', paid && 'winner', folded && 'folded', shown && 'has-cards'].filter(Boolean).join(' ');
-  const role = player.role ? '<span class="seat-role" aria-label="' + ({ D: 'Dealer button', 'D/SB': 'Dealer button and small blind', SB: 'Small blind', BB: 'Big blind' })[player.role] + '">' + (player.role === 'D/SB' ? 'D' : player.role) + '</span>' : '';
-  const label = paid ? '+' + dollar(paid) : view.result ? view.result.names[index] : player.latest ? publicMove(player.latest) : null;
+  const shown = player.cards ?? (!player.folded && !view.result ? [null, null] : null);
+  const classes = ['seat', index === HERO && 'hero', facing && 'active', paid && 'winner',
+    player.folded && 'folded', shown && 'has-cards'].filter(Boolean).join(' ');
+  const role = player.role ? '<span class="seat-role" aria-label="' +
+    ({ D: 'Dealer button', 'D/SB': 'Dealer button and small blind', SB: 'Small blind', BB: 'Big blind' })[player.role] +
+    '">' + (player.role === 'D/SB' ? 'D' : player.role) + '</span>' : '';
+  const label = paid ? '+' + dollar(paid) : view.result ? view.result.names[index] :
+    !player.stack && !player.folded ? 'All-in' : player.latest ? publicMove(player.latest) : null;
+  const bank = preferences.chips ? chipsMarkup(player.stack, player.name + ' available stack', true) : '';
   return '<div class="' + classes + '"' + style + '><div class="seat-body">' +
-    (shown ? '<div class="hole">' + shown.map(card => cardMarkup(card, 'back')).join('') + '</div>' : '<span class="avatar" aria-hidden="true">' + escape(player.name[0]) + '</span>') +
+    (shown ? '<div class="hole">' + shown.map(card => cardMarkup(card, 'back', null, index === HERO ? highlightOf(card, combo) : '')).join('') +
+      '</div>' : '<span class="avatar" aria-hidden="true">' + escape(player.name[0]) + '</span>') +
     '<span class="seat-name">' + escape(player.name) + '</span><span class="seat-stack">' + dollar(player.stack) + '</span>' +
-    role + '</div>' + (label ? '<span class="seat-action">' + escape(label) + '</span>' : '') + '</div>';
+    bank + role + '</div>' + (label ? '<span class="seat-action">' + escape(label) + '</span>' : '') + '</div>';
 }
 
 function resultText(view) {
@@ -156,32 +205,115 @@ function resultText(view) {
   return winners.map(player => player.name + ' ' + dollar(result.payouts[player.seat])).join(' · ');
 }
 
-function renderTable() {
-  const view = session ? tableView(session) : null;
-  const logical = view?.seats ?? Array(6).fill(null);
-  const order = view?.seats.filter(Boolean).map(player => player.seat) ?? [];
-  const mapped = order.length === 2 ? [0, 3] : order.length === 3 ? [0, 2, 4] :
-    order.length === 4 ? [0, 1, 3, 5] : order.length === 5 ? [0, 1, 2, 4, 5] : [0, 1, 2, 3, 4, 5];
-  $('seats').innerHTML = locations.map((location, slot) => {
-    const seat = view ? order[mapped.indexOf(slot)] : slot;
-    return seat === undefined ? '' : seatMarkup(logical[seat], seat, location, view);
-  }).join('');
-  $('hand-number').textContent = session ? 'HAND ' + String(session.handNumber).padStart(2, '0') : 'TABLE READY';
-  $('blinds').textContent = session ? dollar(session.sb) + ' / ' + dollar(session.bb) + ' BLINDS' : 'BLINDS ASSIGNED AT START';
-  $('pot-value').textContent = dollar(view?.pot ?? 0);
-  const newPotKey = (session?.handNumber ?? '') + ':' + (view?.pot ?? 0);
+function renderTableMoney(money, view, mapped, order) {
+  $('pot-label').textContent = money?.awarded ? 'Awarded' : 'Total pot';
+  $('pot-value').textContent = dollar(money?.total ?? 0);
+  const newPotKey = (session?.handNumber ?? '') + ':' + (money?.total ?? 0) + ':' + money?.awarded;
   if (newPotKey !== potKey) {
     $('pot').classList.remove('pulse');
     requestAnimationFrame(() => $('pot').classList.add('pulse'));
     potKey = newPotKey;
   }
+
+  const collected = money?.collected ?? 0;
+  const showCollectedLabel = collected > 0 && money.total !== collected;
+  const showCollectedChips = collected > 0 && preferences.chips;
+  const newCollectedKey = [collected, showCollectedLabel, showCollectedChips].join(':');
+  if (newCollectedKey !== collectedKey) {
+    const pile = $('collected-pile');
+    pile.hidden = !showCollectedChips && !showCollectedLabel;
+    pile.innerHTML = (showCollectedChips ? chipsMarkup(collected, 'Collected pot') : '') +
+      (showCollectedLabel ? '<span>Collected ' + dollar(collected) + '</span>' : '');
+    collectedKey = newCollectedKey;
+  }
+  const newWagerKey = view ? [preferences.chips, mapped.join(','), order.map(seat => view.seats[seat].name).join(','), money.wagers.join(',')].join(';') : '';
+  if (wagerKey === newWagerKey) return;
+  $('wager-layer').innerHTML = !newWagerKey ? '' : order.map((seat, index) => {
+    const amount = money.wagers[seat];
+    if (!amount) return '';
+    const [x, y] = wagerLocations[mapped[index]];
+    const name = view.seats[seat].name;
+    return '<div class="table-wager" data-slot="' + mapped[index] + '" style="--x:' + x + '%;--y:' + y + '%">' +
+      (preferences.chips ? chipsMarkup(amount, name + ' wager') : '') +
+      '<strong aria-label="' + escape(name + ' wager ' + dollar(amount)) + '">' + dollar(amount) + '</strong></div>';
+  }).join('');
+  wagerKey = newWagerKey;
+}
+
+function renderCombination(combo, view) {
+  $('current-hand').hidden = !combo;
+  if (combo) {
+    if ($('current-hand-name').textContent !== combo.name) $('current-hand-name').textContent = combo.name;
+    const detail = combo.boardPlays ? 'Playing the board' : combo.combinations.length ? 'Best five cards' : 'Preflop';
+    if ($('current-hand-detail').textContent !== detail) $('current-hand-detail').textContent = detail;
+  }
+  const newGuideKey = view ? view.seats[HERO].cards.join(',') + ':' + view.board.join(',') : '';
+  if (newGuideKey === guideKey) return;
+  const combinations = combo?.combinations ?? [];
+  $('combination-summary').textContent = 'Your five-card combinations' + (combinations.length ? ' · ' + combinations.length : '');
+  $('combination-empty').hidden = Boolean(combinations.length);
+  $('combination-list').innerHTML = combinations.map((hand, index) =>
+    '<li' + (index === 0 ? ' class="best-combination"' : '') + '><div class="mini-cards">' +
+    hand.cards.map(card => cardMarkup(card)).join('') + '</div><span>' + hand.name +
+    (index === 0 ? ' · Best hand' : '') + '</span></li>').join('');
+  guideKey = newGuideKey;
+}
+
+function renderTable() {
+  const view = session ? tableView(session) : null;
+  const combo = view ? playerCombination(view.seats[HERO].cards, view.board) : null;
+  const money = view ? tableMoney(session.hand) : null;
+  const logical = view?.seats ?? Array(6).fill(null);
+  const order = view?.seats.filter(Boolean).map(player => player.seat) ?? [];
+  const mapped = order.length === 2 ? [0, 3] : order.length === 3 ? [0, 2, 4] :
+    order.length === 4 ? [0, 1, 3, 5] : order.length === 5 ? [0, 1, 2, 4, 5] : [0, 1, 2, 3, 4, 5];
+  for (const [slot, location] of locations.entries()) {
+    const seat = view ? order[mapped.indexOf(slot)] : slot;
+    const markup = seat === undefined ? '' : seatMarkup(logical[seat], seat, location, view, combo);
+    const previous = seatMarkupBySlot.get(slot);
+    if (previous?.markup === markup) continue;
+    if (markup === '') {
+      previous?.node.remove();
+      seatMarkupBySlot.delete(slot);
+      continue;
+    }
+    const template = document.createElement('template');
+    template.innerHTML = markup;
+    const node = template.content.firstChild;
+    const oldCards = previous?.node.querySelector('.hole');
+    const newCards = node.querySelector('.hole');
+    if (oldCards && newCards && oldCards.innerHTML === newCards.innerHTML) newCards.replaceWith(oldCards);
+    else if (newCards) newCards.classList.add('fresh-hole');
+    if (previous) previous.node.replaceWith(node);
+    else $('seats').append(node);
+    seatMarkupBySlot.set(slot, { markup, node });
+  }
+  $('hand-number').textContent = session ? 'HAND ' + String(session.handNumber).padStart(2, '0') : 'TABLE READY';
+  $('blinds').textContent = session ? dollar(session.sb) + ' / ' + dollar(session.bb) + ' BLINDS' : 'BLINDS ASSIGNED AT START';
   $('street-name').textContent = view ? view.result ? view.result.showdown ? 'Showdown' : 'Hand complete' : STREETS[view.street] : 'Waiting for a session';
-  renderBoard(view);
+  renderBoard(view, combo);
+  renderTableMoney(money, view, mapped, order);
+  renderCombination(combo, view);
   const roster = session?.handNumber > 1 && (
     [...session.leaves.map(item => item.name + (item.busted ? ' busted' : ' left')), ...session.joins.map(name => name + ' joined')].join(' · ')
   );
-  $('table-note').textContent = error || (view?.result ? resultText(view) : note || roster) ||
+  const status = error || (view?.result ? resultText(view) : note || roster) ||
     (!view ? 'Start a ' + mode + ' session to take your seat.' : view.actor === HERO ? 'Action is on you.' : view.seats[view.actor]?.name + ' is thinking…');
+  if ($('table-note').textContent !== status) $('table-note').textContent = status;
+}
+
+function playTableMove(action) {
+  const oldStreet = session.hand.street;
+  const money = tableMoney(session.hand);
+  applyAction(session, action);
+  tableAudio.play(action.type === 'raise' || action.type === 'call' ? 'chips' : action.type);
+  if (session.hand.street !== oldStreet) {
+    if (money.wagers.some(Boolean)) tableAudio.play('sweep', .12);
+    tableAudio.play('deal', .24);
+  }
+  if (session.hand.result) {
+    tableAudio.play(session.hand.result.payouts[HERO] ? 'win' : 'sweep', .30);
+  }
 }
 
 function renderActions() {
@@ -300,7 +432,7 @@ async function opponents() {
       const [{ result }] = await Promise.all([evaluate(info), new Promise(resolve => setTimeout(resolve, 270))]);
       if (token !== generation) return;
       runtime = result.backend;
-      applyAction(session, result.mix);
+      playTableMove(result.mix);
       save();
     }
   } catch (failure) {
@@ -327,14 +459,15 @@ async function play(action) {
       if (token !== generation) return;
       runtime = result.backend;
       feedback = { assessment, analysis: result, info };
-      applyAction(session, assessment.applied);
+      playTableMove(assessment.applied);
       session.stats.decisions++;
       session.stats.evLoss += assessment.loss;
       if (assessment.corrected) {
+        tableAudio.play('coach', .12);
         session.stats.corrections++;
         note = 'Coach applied ' + actionText(assessment.applied, info).toLowerCase() + '.';
       }
-    } else applyAction(session, action);
+    } else playTableMove(action);
     save();
   } catch (failure) {
     if (token === generation) error = 'Could not apply this move. ' + failure.message;
@@ -399,6 +532,8 @@ $('setup').addEventListener('submit', event => {
     const seed = crypto.getRandomValues(new Uint32Array(1))[0];
     session = createSession({ mode, target: Math.round($('target').valueAsNumber * 100), opponents: Number($('opponents').value), seed });
     $('setup-error').hidden = true;
+    tableAudio.play('deal', .09);
+    tableAudio.play('chips', .20);
     save();
     render();
     opponents();
@@ -420,6 +555,8 @@ $('next-hand').addEventListener('click', () => {
   note = '';
   error = '';
   if (session && nextHand(session)) {
+    tableAudio.play('deal', .09);
+    tableAudio.play('chips', .20);
     save();
     render();
     opponents();
@@ -445,13 +582,67 @@ $('retry').addEventListener('click', () => {
   }
 });
 document.addEventListener('keydown', event => {
-  if (event.altKey || event.ctrlKey || event.metaKey || event.repeat || /^(INPUT|SELECT|TEXTAREA|BUTTON)$/.test(event.target.tagName)) return;
+  if ($('settings-dialog').open || event.altKey || event.ctrlKey || event.metaKey || event.repeat || /^(INPUT|SELECT|TEXTAREA|BUTTON)$/.test(event.target.tagName)) return;
   const control = ({ f: 'fold', c: 'passive', r: 'show-raise' })[event.key.toLowerCase()];
   if (control && !$(control).disabled && !$(control).hidden) {
     event.preventDefault();
     $(control).click();
   }
 });
+
+const settingsDialog = $('settings-dialog');
+const tabs = [$('preferences-tab'), $('rules-tab')];
+
+function selectSettingsTab(selected, moveFocus = false) {
+  for (const tab of tabs) {
+    const active = tab === selected;
+    tab.setAttribute('aria-selected', String(active));
+    tab.tabIndex = active ? 0 : -1;
+    $(tab.getAttribute('aria-controls')).hidden = !active;
+  }
+  if (moveFocus) selected.focus();
+}
+
+$('open-settings').addEventListener('click', () => {
+  selectSettingsTab(tabs[0]);
+  settingsDialog.showModal();
+});
+$('close-settings').addEventListener('click', () => settingsDialog.close());
+settingsDialog.addEventListener('click', event => {
+  const box = settingsDialog.getBoundingClientRect();
+  if (event.target === settingsDialog && (event.clientX < box.left || event.clientX > box.right ||
+      event.clientY < box.top || event.clientY > box.bottom)) settingsDialog.close();
+});
+for (const tab of tabs) {
+  tab.addEventListener('click', () => selectSettingsTab(tab));
+  tab.addEventListener('keydown', event => {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    const next = event.key === 'Home' ? tabs[0] : event.key === 'End' ? tabs.at(-1) : tabs.find(other => other !== tab);
+    selectSettingsTab(next, true);
+  });
+}
+for (const input of document.querySelectorAll('[data-preference]')) {
+  const key = input.dataset.preference;
+  input.checked = preferences[key];
+  input.addEventListener('change', () => {
+    preferences = { ...preferences, [key]: input.checked };
+    tableAudio.configure(preferences);
+    tableAudio.unlock();
+    storePreferences();
+    render();
+  });
+}
+document.addEventListener('click', event => {
+  const action = event.target.closest('button:not(:disabled), summary, input[data-preference], select');
+  if (action) tableAudio.unlock().then(() => tableAudio.play('click'));
+});
+document.addEventListener('pointerdown', () => tableAudio.unlock(), { once: true, capture: true });
+document.addEventListener('keydown', () => tableAudio.unlock(), { once: true, capture: true });
+
+$('rank-guide').innerHTML = HAND_GUIDE.map(item =>
+  '<li><div><strong>' + item.name + '</strong><p>' + item.description + '</p></div><div class="mini-cards">' +
+  item.cards.map(card => cardMarkup(card)).join('') + '</div></li>').join('');
 
 restore();
 render();
