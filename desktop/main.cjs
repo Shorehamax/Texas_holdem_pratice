@@ -42,7 +42,7 @@ function rankRows(rows) {
 
 function createWindow() {
   const win = new BrowserWindow({
-    width: 1480, height: 995, minWidth: 450, minHeight: 650, backgroundColor: '#0c1411',
+    width: 1480, height: 995, minWidth: 450, minHeight: 650, backgroundColor: '#0b0d0b',
     title: 'Riverline', autoHideMenuBar: true, icon: join(webRoot, 'assets', 'logo.png'),
     webPreferences: { preload: join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true }
   });

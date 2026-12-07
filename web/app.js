@@ -12,9 +12,9 @@ const dollar = cents => (cents % 100 === 0 ? MONEY : CENTS).format(cents / 100);
 const signed = cents => (cents < 0 ? '−' : cents > 0 ? '+' : '') + dollar(Math.abs(cents));
 const bbValue = value => (value >= 0 ? '+' : '−') + Math.abs(value).toFixed(2) + ' bb';
 const escape = value => String(value).replace(/[&<>"]/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[char]);
-const locations = [[50, 88], [12, 63], [19, 25], [50, 15], [81, 25], [88, 63]];
-const wagerLocations = [[66, 78], [26, 70], [33, 31], [64, 20], [67, 31], [74, 70]];
-const colors = ['#504a72', '#596c7e', '#7a6372', '#4a6475', '#625975', '#726252'];
+const locations = [[50, 90], [12, 63], [19, 25], [50, 15], [81, 25], [88, 63]];
+const wagerLocations = [[66, 78], [26, 70], [33, 24], [64, 17], [67, 24], [74, 70]];
+const colors = ['#365447', '#555242', '#4d5251', '#36585a', '#504335', '#4e5141'];
 
 let mode = 'practice';
 let session = null;
@@ -24,7 +24,7 @@ let processing = false;
 let feedback = null;
 let boardKey = '';
 const seatMarkupBySlot = new Map();
-let wagerKey = '';
+const wagersBySlot = new Map();
 let collectedKey = '';
 let guideKey = '';
 let preferences = readPreferences();
@@ -137,7 +137,7 @@ function cardMarkup(card, kind = 'empty', index = null, highlight = '') {
     highlight && 'is-' + highlight].filter(Boolean).join(' ');
   return '<span class="' + classes + '"' + (index !== null ? ' style="--delay:' + (index * 52) + 'ms"' : '') +
     ' role="img" aria-label="' + name + ' of ' + suitName + note + '"><b>' + (value === 'T' ? '10' : value) +
-    '</b><i>' + SUITS[suit] + '</i></span>';
+    '</b><i class="card-corner" aria-hidden="true">' + SUITS[suit] + '</i><i class="card-pip" aria-hidden="true">' + SUITS[suit] + '</i></span>';
 }
 
 function highlightOf(card, combo) {
@@ -172,19 +172,21 @@ function seatMarkup(player, index, location, view, combo) {
   const [x, y] = location;
   const style = ' style="--x:' + x + '%;--y:' + y + '%;--avatar:' + colors[index] + '"';
   if (!player) {
-    return '<div class="seat empty-seat"' + style + '><div class="seat-body"><span class="seat-name">' +
-      (index === HERO ? 'Your seat' : 'Open seat') + '</span></div></div>';
+    return index === HERO
+      ? '<div class="seat empty-seat"' + style + '><div class="seat-body"><span class="seat-name">Your seat</span></div></div>'
+      : '';
   }
   const facing = view.actor === index;
   const paid = view.result?.payouts[index] ?? 0;
   const shown = player.cards ?? (!player.folded && !view.result ? [null, null] : null);
-  const classes = ['seat', index === HERO && 'hero', facing && 'active', paid && 'winner',
+  const allIn = !view.result && !player.stack && !player.folded;
+  const classes = ['seat', index === HERO && 'hero', facing && 'active', paid && 'winner', allIn && 'all-in',
     player.folded && 'folded', shown && 'has-cards'].filter(Boolean).join(' ');
   const role = player.role ? '<span class="seat-role" aria-label="' +
     ({ D: 'Dealer button', 'D/SB': 'Dealer button and small blind', SB: 'Small blind', BB: 'Big blind' })[player.role] +
     '">' + (player.role === 'D/SB' ? 'D' : player.role) + '</span>' : '';
   const label = paid ? '+' + dollar(paid) : view.result ? view.result.names[index] :
-    !player.stack && !player.folded ? 'All-in' : player.latest ? publicMove(player.latest) : null;
+    allIn ? 'All-in' : player.latest ? publicMove(player.latest) : null;
   const bank = preferences.chips ? chipsMarkup(player.stack, player.name + ' available stack', true) : '';
   return '<div class="' + classes + '"' + style + '><div class="seat-body">' +
     (shown ? '<div class="hole">' + shown.map(card => cardMarkup(card, 'back', null, index === HERO ? highlightOf(card, combo) : '')).join('') +
@@ -226,18 +228,31 @@ function renderTableMoney(money, view, mapped, order) {
       (showCollectedLabel ? '<span>Collected ' + dollar(collected) + '</span>' : '');
     collectedKey = newCollectedKey;
   }
-  const newWagerKey = view ? [preferences.chips, mapped.join(','), order.map(seat => view.seats[seat].name).join(','), money.wagers.join(',')].join(';') : '';
-  if (wagerKey === newWagerKey) return;
-  $('wager-layer').innerHTML = !newWagerKey ? '' : order.map((seat, index) => {
-    const amount = money.wagers[seat];
-    if (!amount) return '';
-    const [x, y] = wagerLocations[mapped[index]];
+  for (const [slot, origin] of locations.entries()) {
+    const seat = order[mapped.indexOf(slot)];
+    const amount = money?.wagers[seat] ?? 0;
+    const previous = wagersBySlot.get(slot);
+    if (!amount) {
+      previous?.node.remove();
+      wagersBySlot.delete(slot);
+      continue;
+    }
     const name = view.seats[seat].name;
-    return '<div class="table-wager" data-slot="' + mapped[index] + '" style="--x:' + x + '%;--y:' + y + '%">' +
+    const [x, y] = wagerLocations[slot];
+    const dx = ((origin[0] - x) * .66).toFixed(2);
+    const dy = ((origin[1] - y) * .66).toFixed(2);
+    const markup = '<div class="table-wager" data-slot="' + slot + '" style="--x:' + x +
+      '%;--y:' + y + '%;--from-x:' + dx + 'cqw;--from-y:' + dy + 'cqh">' +
       (preferences.chips ? chipsMarkup(amount, name + ' wager') : '') +
       '<strong aria-label="' + escape(name + ' wager ' + dollar(amount)) + '">' + dollar(amount) + '</strong></div>';
-  }).join('');
-  wagerKey = newWagerKey;
+    if (previous?.markup === markup) continue;
+    const template = document.createElement('template');
+    template.innerHTML = markup;
+    const node = template.content.firstChild;
+    if (previous) previous.node.replaceWith(node);
+    else $('wager-layer').append(node);
+    wagersBySlot.set(slot, { markup, node });
+  }
 }
 
 function renderCombination(combo, view) {
@@ -341,6 +356,7 @@ function renderActions() {
 
 function renderSidebar() {
   $('setup').hidden = Boolean(session);
+  $('room-poster').hidden = Boolean(session);
   $('session-panel').hidden = !session;
   $('practice-fields').hidden = mode !== 'practice';
   $('simulation-fields').hidden = mode !== 'simulation';
@@ -412,7 +428,8 @@ function renderCoach() {
 }
 
 function render() {
-  $('room-title').textContent = mode === 'practice' ? 'Practice table' : 'Bankroll simulation';
+  $('room-title-lead').textContent = mode === 'practice' ? 'Practice' : 'Bankroll';
+  $('room-title-tail').textContent = mode === 'practice' ? 'table' : 'simulation';
   $('backend').textContent = runtime === 'CUDA' ? 'CUDA equity' : runtime === 'Native CPU' ? 'Native CPU' : 'CPU strategy';
   $('new-session').hidden = !session;
   for (const button of document.querySelectorAll('[data-mode]')) button.setAttribute('aria-pressed', String(button.dataset.mode === mode));

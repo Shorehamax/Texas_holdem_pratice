@@ -3,11 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#14141d">
+  <meta name="theme-color" content="#0b0d0b">
   <meta name="description" content="Practice No-Limit Texas Hold’em with decision coaching or chase a virtual bankroll target.">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>Riverline · Texas Hold’em Trainer</title>
   <link rel="icon" href="./assets/logo.png">
+  <link rel="preload" href="./assets/fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="./assets/fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="./styles.css">
   <script type="module" src="./app.js"></script>
 </head>
@@ -15,7 +17,7 @@
   <header class="topbar">
     <div class="logo">
       <img src="./assets/logo.png" alt="" width="36" height="36">
-      <span>Riverline<span class="brand-divider">/</span><small>Hold’em trainer</small></span>
+      <span class="brand-name">Riverline</span>
     </div>
     <nav class="mode-switch" aria-label="Game mode">
       <button type="button" data-mode="practice" aria-pressed="true">Practice</button>
@@ -30,7 +32,7 @@
     <header class="room-header">
       <div>
         <p class="kicker" id="room-format">NO-LIMIT TEXAS HOLD’EM</p>
-        <h1 id="room-title">Practice table</h1>
+        <h1 id="room-title"><span id="room-title-lead">Practice</span> <em id="room-title-tail">table</em></h1>
       </div>
       <div class="room-tools">
         <span id="backend" class="backend">CPU strategy</span>
@@ -47,7 +49,7 @@
               <span id="street-name" class="street-name">Waiting for a session</span>
               <div class="board" id="board" aria-label="Community cards"></div>
               <div class="pot" id="pot">
-                <span class="chip-icon" aria-hidden="true">◉</span>
+                <span class="chip-icon" aria-hidden="true"></span>
                 <span id="pot-label">Total pot</span> <strong id="pot-value">$0</strong>
               </div>
               <div id="collected-pile" class="collected-pile" hidden></div>
@@ -115,6 +117,9 @@
           <button class="button primary launch" id="launch" type="submit">Start practice</button>
           <p id="setup-error" class="status-error" role="alert" hidden></p>
         </form>
+        <figure class="room-poster" id="room-poster">
+          <img src="./assets/poster.png" alt="Riverline poster with emerald felt, gold chips, and ivory playing cards" width="1536" height="1024">
+        </figure>
         <section class="panel session-panel" id="session-panel" hidden>
           <div class="panel-heading">
             <span class="panel-icon" aria-hidden="true" id="stats-icon">♠</span>
