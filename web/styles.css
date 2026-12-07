@@ -321,9 +321,6 @@ summary:hover { color: var(--gold-light); }
 .hand-log { padding: 12px 14px; }
 .hand-log summary { font-size: .9rem; font-weight: 650; }
 .hand-log ol { max-height: 190px; overflow-y: auto; margin: 9px 0 0; padding: 0 0 0 20px; color: var(--muted); font-size: .82rem; line-height: 1.55; }
-.method { padding: 2px 1px; color: var(--muted); }
-.method span { color: #d5c098; font-size: .67rem; font-weight: 650; letter-spacing: .14em; }
-.method p { margin-top: 4px; font-size: .8rem; line-height: 1.45; }
 
 .settings-dialog { width: min(518px, calc(100% - 26px)); max-height: min(720px, calc(100dvh - 32px)); padding: 20px; color: var(--text); background: #1b1d16; border: 1px solid #685538; border-radius: 11px; box-shadow: 0 22px 80px #000c; }
 .settings-dialog[open] { animation: settings-in .28s var(--ease) both; }
@@ -334,6 +331,7 @@ summary:hover { color: var(--gold-light); }
 .settings-tabs { margin-bottom: 9px; }
 .settings-tabs button { flex: 1; }
 .setting-option { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 13px 0; cursor: pointer; }
+.strategy-setting { cursor: default; }
 .setting-option + .setting-option { border-top: 1px solid var(--line); }
 .setting-option strong, .setting-option small { display: block; }
 .setting-option strong { font-size: .93rem; }
@@ -372,7 +370,6 @@ summary:hover { color: var(--gold-light); }
   .room-grid { grid-template-columns: minmax(0, 1fr); }
   .side-column { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
   .table-layout { block-size: clamp(560px, 76vw, 620px); }
-  .method { grid-column: 1 / -1; }
 }
 @media (max-width: 600px) {
   .table-box { padding-inline: 10px; }

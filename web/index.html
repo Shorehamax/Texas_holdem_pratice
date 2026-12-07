@@ -34,7 +34,7 @@
         <h1 id="room-title"><span id="room-title-lead">Bankroll</span> <em id="room-title-tail">simulation</em></h1>
       </div>
       <div class="room-tools">
-        <span id="backend" class="backend">CPU strategy</span>
+        <span id="replay-status" class="backend" hidden>Read only</span>
         <button type="button" class="button secondary small" id="new-session" hidden>New session</button>
       </div>
     </header>
@@ -176,10 +176,6 @@
           <summary>Hand history</summary>
           <ol id="log-items"></ol>
         </details>
-        <div class="method">
-          <span>STRATEGY</span>
-          <p>Sampled regret minimization on every street. Values are estimates for the modeled hands and bet sizes.</p>
-        </div>
       </aside>
     </div>
     <p class="sr-only" id="finish-announcement" role="status"></p>
@@ -220,6 +216,10 @@
       <label class="setting-option"><span><strong>Sound effects</strong><small>Buttons, cards, bets, chip payouts, and session results.</small></span><input type="checkbox" role="switch" data-preference="sound"></label>
       <label class="setting-option"><span><strong>Show table chips</strong><small>Display chip piles for wagers and the collected pot.</small></span><input type="checkbox" role="switch" data-preference="chips"></label>
       <label class="setting-option"><span><strong>Highlight my hand</strong><small>Bright edges mark the cards that form your hand. An underline marks a kicker.</small></span><input type="checkbox" role="switch" data-preference="highlight"></label>
+      <div class="setting-option strategy-setting">
+        <span><strong>Strategy engine</strong><small>Sampled regret minimization on every street. Values are estimates for the modeled hands and bet sizes.</small></span>
+        <span id="backend" class="backend">CPU strategy</span>
+      </div>
     </section>
     <section role="tabpanel" id="rules-panel" aria-labelledby="rules-tab" hidden>
       <div class="rules-copy">

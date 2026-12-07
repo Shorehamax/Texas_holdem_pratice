@@ -567,7 +567,8 @@ function renderSidebar() {
 function render() {
   $('room-title-lead').textContent = replay ? 'Session' : 'Bankroll';
   $('room-title-tail').textContent = replay ? 'replay' : 'simulation';
-  $('backend').textContent = replay ? 'Read only' : runtime === 'CUDA' ? 'CUDA equity' : runtime === 'Native CPU' ? 'Native CPU' : 'CPU strategy';
+  $('replay-status').hidden = !replay;
+  $('backend').textContent = runtime === 'CUDA' ? 'CUDA equity' : runtime === 'Native CPU' ? 'Native CPU' : 'CPU strategy';
   $('new-session').hidden = !session || Boolean(replay);
   $('new-session').textContent = session?.status === 'playing' ? 'End session' : 'New session';
   renderTable();
