@@ -53,6 +53,7 @@ The rules engine passes the strategy worker an information set containing the ac
 
 - **All streets, two to six players.** External-sampling Monte Carlo counterfactual regret minimization (MCCFR) learns mixed strategies in a bounded betting tree using sampled private hands and runouts. The tree uses legal bets and raises, stack limits, and side-pot rules from the game engine. Early-street searches use later-street showdown values at the cutoff.
 - **Live decisions.** The solver trains on 768 sampled deals and estimates available actions on 384 separate deals conditioned on the acting player’s cards. Opponent ranges are inferred from public actions. Bet sizes, raises, and hand-strength buckets are intentionally limited so each decision can run locally.
+- **Bet sizing.** The root and future betting branches share a stack-aware sizing model. Preflop sizing accounts for position, limpers and previous raises. Postflop sizing uses the effective stack and pot, with an option to spread a large heads-up turn and river bet across both streets. The NPC policy uses paired estimates to discount high-variance overbets.
 - **Practice grading.** The coach evaluates your chosen size alongside the reference actions and replaces it when its estimated EV trails by more than a small big-blind margin.
 
 ### Solver benchmarks
@@ -63,10 +64,23 @@ For Hold’em, the benchmark tested 96 spots across two- and six-player tables. 
 
 | Table | Preflop | Flop | Turn | River |
 | --- | ---: | ---: | ---: | ---: |
-| Two players | 0.10 ± 0.12 | 0.44 ± 0.28 | 0.11 ± 0.15 | 0.69 ± 0.46 |
-| Six players | 0.56 ± 0.14 | 0.03 ± 0.43 | 0.11 ± 0.24 | 0.12 ± 0.09 |
+| Two players | 0.20 ± 0.08 | 0.28 ± 0.12 | 0.29 ± 0.10 | 0.17 ± 0.06 |
+| Six players | 0.38 ± 0.22 | 0.46 ± 0.33 | 1.00 ± 0.44 | 0.04 ± 0.03 |
 
-The results measure deviation gains within these sampled spots and modeled continuations. Unrestricted Hold’em allows additional bet sizes and future deviations, so these results do not establish a full-game GTO gap. The six-player preflop spots showed the clearest room for improvement. [Pluribus research and multiplayer limitations](https://doi.org/10.1126/science.aay2400).
+The results measure deviation gains within these sampled spots and modeled continuations. Unrestricted Hold’em allows additional bet sizes and future deviations, so these results do not establish a full-game GTO gap. The six-player turn spots had the largest estimated gain. [Pluribus research and multiplayer limitations](https://doi.org/10.1126/science.aay2400).
+
+### NPC session regression
+
+Run `npm run benchmark:npc -- web/strategy.js 1201 12 16` for the seeded session test. It starts the same twelve simulation sessions, each with one or five NPCs and up to sixteen hands. The scripted player mixes passive decisions with small opens. A shove is a raise that commits the effective stack. An oversized shove adds more than 18 big blinds and more than 1.5 times the pot after calling.
+
+| Measured over 187 hands per version | v1.3.0 | v1.3.1 |
+| --- | ---: | ---: |
+| Hands with a shove | 60 | 25 |
+| Hands with an oversized shove | 16 | 0 |
+| Sessions with an oversized shove | 10 / 12 | 0 / 12 |
+| Showdowns | 64 | 74 |
+
+The measured frequencies depend on stacks, opponents and the player's decisions. The benchmark tracks all-in calls separately from aggressive shoves.
 
 ## Tests
 

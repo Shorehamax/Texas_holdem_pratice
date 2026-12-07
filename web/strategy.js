@@ -1,5 +1,6 @@
 import { DECK, randomStream, rankHand } from './cards.js';
-import { actionKey, potSize } from './engine.js';
+import { actionKey } from './engine.js';
+import { betSizes, sizingContext } from './sizing.js';
 import { resolvePoker } from './resolve.js';
 
 const COMBOS = DECK.flatMap((first, index) => DECK.slice(index + 1).map(second => [first, second]));
@@ -65,13 +66,13 @@ function publicSeed(info) {
 
 function likelihood(strength, move, position, seats, bb) {
   if (move.type === 'raise') {
-    const price = Math.min(2, move.paid / Math.max(1, move.pot));
+    const price = Math.min(3, (move.paid - move.faced) / Math.max(1, move.pot + move.faced));
     const preflopPressure = Math.log2(Math.max(1, move.faced / bb));
     const cutoff = move.street === 0
       ? Math.min(.94, .49 + .024 * position + .03 * price + .072 * preflopPressure)
-      : .56 + .07 * price;
+      : .54 + .10 * price + .025 * Math.max(0, seats - 2);
     const value = sigmoid((strength - cutoff) * 12);
-    const bluff = move.street === 0 ? .045 / (1 + preflopPressure) : .13 / Math.max(1, seats - 2);
+    const bluff = move.street === 0 ? .05 / (1 + preflopPressure + price) : .16 / (1 + .65 * Math.max(0, seats - 2) + .65 * price);
     return bluff + (.93 - bluff) * value;
   }
   if (move.type === 'call') {
@@ -165,33 +166,9 @@ export function candidates(info, extra) {
   const { legal } = info;
   const choices = legal.toCall ? [{ type: 'fold' }, { type: 'call' }] : [{ type: 'check' }];
   if (!legal.canRaise) return choices;
-  const potAfterCall = potSize(info.contributions) + legal.toCall;
-  const caps = info.rivals.map(seat => info.stacks[seat] + info.wagers[seat]);
-  const effectiveMax = Math.min(legal.maxTo, Math.max(...caps));
-  let raiseSizes;
-  if (info.street === 0) {
-    const raises = info.history.filter(move => move.type === 'raise').length;
-    if (!raises) {
-      raiseSizes = [2.25, 2.75, 3.25].map(size => Math.round(info.bb * size));
-    } else {
-      const multipliers = raises === 1 ? [2.7, 3.25, 4] : [2.05, 2.3, 2.55];
-      raiseSizes = multipliers.map(size => Math.round(legal.current * size));
-    }
-    if (effectiveMax <= 16 * info.bb || (raises > 0 && effectiveMax <= legal.current * 3) || raises >= 3) {
-      raiseSizes.push(effectiveMax);
-    }
-  } else {
-    raiseSizes = [.33, .65, 1, 1.5].map(fraction => legal.current + Math.round(potAfterCall * fraction));
-    const headsUpRiver = info.street === 3 && info.rivals.length === 1;
-    // Limit deep overbets in this abstraction except on the final heads-up street.
-    if (headsUpRiver || effectiveMax - legal.current <= 1.5 * potAfterCall) raiseSizes.push(effectiveMax);
-  }
-  const sizes = [legal.minTo, ...raiseSizes];
-  for (let index = 0; index < sizes.length; index++) {
-    sizes[index] = clamp(sizes[index], legal.minTo, Math.max(legal.minTo, effectiveMax));
-  }
-  if (extra?.type === 'raise' && extra.to >= legal.minTo && extra.to <= legal.maxTo) sizes.push(extra.to);
-  for (const to of [...new Set(sizes)].sort((a, b) => a - b)) choices.push({ type: 'raise', to });
+  const sizes = betSizes(sizingContext(info), true);
+  if (extra?.type === 'raise' && extra.to >= legal.minTo && extra.to <= legal.maxTo && !sizes.includes(extra.to)) sizes.push(extra.to);
+  for (const to of sizes.sort((a, b) => a - b)) choices.push({ type: 'raise', to });
   return choices;
 }
 

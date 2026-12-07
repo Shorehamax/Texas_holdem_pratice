@@ -105,8 +105,8 @@ function actionText(action, info) {
 }
 
 function publicMove(move) {
-  if (move.type === 'raise') return (move.faced ? 'Raise to ' : 'Bet ') + dollar(move.to);
-  if (move.type === 'call') return 'Call ' + dollar(move.paid);
+  if (move.type === 'raise') return (!move.stack ? 'All-in to ' : move.faced ? 'Raise to ' : 'Bet ') + dollar(move.to);
+  if (move.type === 'call') return (!move.stack ? 'All-in call ' : 'Call ') + dollar(move.paid);
   return move.type === 'check' ? 'Check' : 'Fold';
 }
 
@@ -213,7 +213,7 @@ function seatMarkup(player, index, location, view, combo, winningHand) {
     ({ D: 'Dealer button', 'D/SB': 'Dealer button and small blind', SB: 'Small blind', BB: 'Big blind' })[player.role] +
     '">' + (player.role === 'D/SB' ? 'D' : player.role) + '</span>' : '';
   const label = paid ? '+' + dollar(paid) + (winningHand ? ' · ' + winningHand.name : '') : view.result ? view.result.names[index] :
-    allIn ? 'All-in' : player.latest ? publicMove(player.latest) : null;
+    allIn ? player.latest?.type === 'call' ? 'All-in call' : 'All-in' : player.latest ? publicMove(player.latest) : null;
   const bank = preferences.chips ? chipsMarkup(player.stack, player.name + ' available stack', true) : '';
   return '<div class="' + classes + '"' + style + '><div class="seat-body">' +
     (shown ? '<div class="hole">' + shown.map(card => {

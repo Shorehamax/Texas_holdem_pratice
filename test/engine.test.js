@@ -147,7 +147,7 @@ test('native batch and portable hand ranking agree', { skip: !existsSync(binary)
 
 test('the betting abstraction keeps deep opens and flops off the default shove size', () => {
   const deep = {
-    street: 0, bb: 100, hole: [12, 25], history: [], rivals: [1],
+    street: 0, bb: 100, hole: [12, 25], history: [], seat: 0, rivals: [1], button: 0,
     contributions: [50, 100], stacks: [9950, 9900], wagers: [50, 100],
     legal: { canRaise: true, current: 100, toCall: 50, wager: 50, minTo: 200, maxTo: 10000 }
   };
@@ -161,5 +161,28 @@ test('the betting abstraction keeps deep opens and flops off the default shove s
   assert.ok(candidates(flop, customShove).some(action => action.to === customShove.to));
   const shortFlop = { ...flop, stacks: [1200, 9500], legal: { ...flop.legal, maxTo: 1200 } };
   assert.ok(candidates(shortFlop).some(action => action.to === 1200));
-  assert.ok(candidates({ ...flop, street: 3 }).some(action => action.to === 9500));
+  assert.ok(!candidates({ ...flop, street: 3 }).some(action => action.to === 9500));
+  const lowerSprRiver = { ...shortFlop, street: 3, stacks: [2000, 9500], legal: { ...flop.legal, maxTo: 2000 } };
+  assert.ok(candidates(lowerSprRiver).some(action => action.to === 2000));
+  const raised = {
+    ...deep, history: [250, 550, 1000].map(to => ({ type: 'raise', street: 0, to })),
+    contributions: [550, 1000], stacks: [9450, 9000], wagers: [550, 1000],
+    legal: { ...deep.legal, current: 1000, wager: 550, toCall: 450, minTo: 1450 }
+  };
+  assert.ok(candidates(raised).some(action => action.type === 'raise' && action.to < 10000));
+  assert.ok(!candidates(raised).some(action => action.to === 10000));
+  const shortPreflop = {
+    ...raised, stacks: [2450, 9000], legal: { ...raised.legal, maxTo: 3000 }
+  };
+  assert.ok(candidates(shortPreflop).some(action => action.to === 3000));
+});
+
+test('a deep shove can still be called with aces and folded with a weak hand', async () => {
+  const game = createSession({ mode: 'simulation', target: 1_000_000, opponents: 1, seed: 456 });
+  applyAction(game, { type: 'raise', to: legalActions(game).maxTo });
+  const info = informationSet(game);
+  const aces = await analyze({ ...info, hole: [12, 25] });
+  const weak = await analyze({ ...info, hole: [0, 18] });
+  assert.equal(aces.mix.type, 'call');
+  assert.equal(weak.mix.type, 'fold');
 });

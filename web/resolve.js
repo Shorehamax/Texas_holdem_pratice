@@ -1,28 +1,13 @@
 import { legalActions, potLayers, potSize, returnUncalled, searchPosition, searchStep } from './engine.js';
 import { randomStream } from './cards.js';
 import { MonteCarloCfr, samplePolicy } from './cfr.js';
+import { betSizes, hasPosition, sizingContext } from './sizing.js';
 
-function continuationActions(position, raises) {
-  const { hand, bb } = position;
-  const legal = legalActions(position);
+function continuationActions(context, raises, depth) {
+  const { legal } = context;
   const actions = legal.toCall ? [{ type: 'fold' }, { type: 'call' }] : [{ type: 'check' }];
-  if (!legal.canRaise || raises >= 2) return actions;
-  const afterCall = potSize(hand.contributions) + legal.toCall;
-  const caps = hand.seats.filter(seat => seat !== hand.actor && !hand.folded[seat])
-    .map(seat => position.players[seat].stack + hand.wagers[seat]);
-  const maximum = Math.min(legal.maxTo, Math.max(...caps));
-  const minimum = Math.min(legal.maxTo, legal.minTo);
-  const regular = hand.street === 0
-    ? (legal.current <= bb ? 2.5 * bb : (legal.current < 8 * bb ? 3 : 2.25) * legal.current)
-    : legal.current + .65 * afterCall;
-  const extra = hand.street === 0
-    ? maximum <= Math.max(15 * bb, legal.current * 2.55)
-    : maximum - legal.current <= 1.3 * afterCall || hand.street === 3 && maximum - legal.current <= 2 * afterCall;
-  const offered = [Math.round(regular)];
-  if (extra) offered.push(maximum);
-  for (const to of new Set(offered.map(amount => Math.max(minimum, Math.min(maximum, amount))))) {
-    actions.push({ type: 'raise', to });
-  }
+  if (!legal.canRaise || raises >= 2 || depth >= 12) return actions;
+  for (const to of betSizes(context, false)) actions.push({ type: 'raise', to });
   return actions;
 }
 
@@ -61,27 +46,42 @@ function terminalUtility(position, startingStacks) {
 function treeFor(info, rootActions) {
   let sequence = 0;
   const maxStreet = Math.min(3, info.street + 1);
-  function build(position, raises, depth, actions = null) {
+  const rootContext = sizingContext(info);
+  function build(position, raises, streetRaises, calls, depth, actions = null) {
     const { hand } = position;
     // Finish the current betting round before taking a showdown estimate.
     if (hand.actor === null || hand.street > maxStreet ||
         (depth >= 14 && hand.street > info.street && hand.wagers.every(wager => wager === 0))) {
       return { player: null, utility: terminalUtility(position, info.stacks) };
     }
-    return {
-      position, raises, depth, player: hand.actor, id: sequence++,
-      actions: actions ?? continuationActions(position, depth < 12 ? raises : 2),
-      children: [], street: hand.street, pot: potSize(hand.contributions),
-      price: legalActions(position).toCall, liveCount: hand.seats.filter(seat => !hand.folded[seat]).length
+    const legal = legalActions(position);
+    const rivals = hand.seats.filter(seat => seat !== hand.actor && !hand.folded[seat]);
+    const inPosition = hasPosition(hand.actor, rivals.filter(seat => position.players[seat].stack > 0), position.button);
+    const context = {
+      legal, street: hand.street, bb: position.bb, rivals: rivals.length, inPosition,
+      effectiveTo: Math.min(legal.maxTo, Math.max(...rivals.map(seat => position.players[seat].stack + hand.wagers[seat]))),
+      pot: potSize(hand.contributions) + legal.toCall,
+      raises: streetRaises, calls
+    };
+    const nodeActions = actions ?? continuationActions(context, raises, depth);
+    return { position, raises, streetRaises, calls, depth, player: hand.actor, id: sequence++,
+      actions: nodeActions, children: [], street: hand.street, pot: context.pot,
+      price: legal.toCall, liveCount: rivals.length + 1, inPosition,
+      qualities: nodeActions.map(move => move.type === 'raise'
+        ? 1 / (1 + Math.max(0, (move.to - legal.current) / context.pot - .72) * 1.8) : 0)
     };
   }
-  const root = build(searchPosition(info), 0, 0, rootActions);
+  const root = build(searchPosition(info), 0, rootContext.raises, rootContext.calls, 0, rootActions);
   function child(node, index) {
     if (node.children[index]) return node.children[index];
     const move = node.actions[index];
     const after = searchStep(node.position, move);
-    const raises = after.hand.street === node.street ? node.raises + Number(move.type === 'raise') : 0;
-    const next = build(after, raises, node.depth + 1);
+    const sameStreet = after.hand.street === node.street;
+    const raised = Number(move.type === 'raise');
+    const raises = sameStreet ? node.raises + raised : 0;
+    const streetRaises = sameStreet ? node.streetRaises + raised : 0;
+    const calls = sameStreet && !raised ? node.calls + Number(move.type === 'call') : 0;
+    const next = build(after, raises, streetRaises, calls, node.depth + 1);
     node.children[index] = next;
     return next;
   }
@@ -90,16 +90,16 @@ function treeFor(info, rootActions) {
 
 function priorPolicy(node, deal) {
   const strength = deal.strength[node.street][node.player];
-  const price = node.price / Math.max(1, node.pot + node.price);
+  const price = node.price / Math.max(1, node.pot);
   const preflop = node.street === 0;
   const strengthToContinue = (preflop ? .46 : .22) + price * .72 +
-    Math.max(0, node.liveCount - 2) * (preflop ? .018 : .026);
+    Math.max(0, node.liveCount - 2) * (preflop ? .021 : .032) + (node.inPosition ? 0 : .027);
   const call = 1 / (1 + Math.exp((strengthToContinue - strength) * 13));
   const aggression = 1 / (1 + Math.exp(((preflop ? .72 : .61) - strength) * 13));
   const passive = node.price ? call * (1 - .54 * aggression) : 1 - .67 * aggression;
   const aggressive = node.price ? call * .54 * aggression : .67 * aggression;
-  const raises = node.actions.filter(action => action.type === 'raise').length;
-  const bets = node.actions.map(action => action.type === 'raise' ? aggressive / raises :
+  const quality = node.qualities.reduce((sum, value) => sum + value, 0);
+  const bets = node.actions.map((action, index) => action.type === 'raise' ? aggressive * node.qualities[index] / quality :
     action.type === 'fold' ? 1 - call : passive);
   const sum = bets.reduce((total, value) => total + value, 0);
   return Float64Array.from(bets, value => value / sum);
@@ -138,13 +138,23 @@ export function resolvePoker(info, options, train, evaluate, validation, random,
 
   const { means, samples } = estimate(evaluate);
   const learned = learner.average(root, evaluate[0]);
-  const best = means.indexOf(Math.max(...means));
+  // Expensive overbets need a paired EV edge over an ordinary line before
+  // the sampling policy treats them as the best action.
+  const volatile = options.map(action => action.type === 'raise' && action.to - info.legal.current >
+    Math.max(12 * info.bb, 1.2 * root.pot));
+  const reference = means.reduce((top, mean, index) => !volatile[index] && mean > means[top] ? index : top, 0);
+  function pairedError(first, second) {
+    const delta = means[first] - means[second];
+    const variance = samples[second].reduce((total, value, sample) =>
+      total + (samples[first][sample] - value - delta) ** 2, 0) / Math.max(1, evaluate.length - 1);
+    return Math.sqrt(variance / evaluate.length);
+  }
+  const decisionValues = means.map((mean, index) => volatile[index] ? mean - 1.28 * pairedError(index, reference) : mean);
+  const best = decisionValues.indexOf(Math.max(...decisionValues));
   const probabilities = learned.map((probability, index) => {
     if (index === best) return probability;
-    const delta = means[best] - means[index];
-    const variance = samples[index].reduce((sum, value, sample) =>
-      sum + (samples[best][sample] - value - delta) ** 2, 0) / Math.max(1, evaluate.length - 1);
-    const tolerance = .25 + 1.64 * Math.sqrt(variance / evaluate.length);
+    const delta = decisionValues[best] - decisionValues[index];
+    const tolerance = volatile[index] ? .25 : .25 + 1.64 * pairedError(best, index);
     return probability * Math.exp(-Math.max(0, delta - tolerance) / Math.max(.15, tolerance));
   });
   const mass = probabilities.reduce((sum, probability) => sum + probability, 0);
@@ -153,10 +163,11 @@ export function resolvePoker(info, options, train, evaluate, validation, random,
   let audit = null;
   if (validation.length) {
     const scores = estimate(validation).means;
+    const deviation = means.indexOf(Math.max(...means));
     audit = {
       trainingHands: train.length, holdoutHands: validation.length, iterations,
-      deviationBb: scores[best] - scores.reduce((sum, value, index) => sum + probabilities[index] * value, 0),
-      priorDeviationBb: scores[best] - scores.reduce((sum, value, index) => sum + priorPolicy(root, evaluate[0])[index] * value, 0)
+      deviationBb: scores[deviation] - scores.reduce((sum, value, index) => sum + probabilities[index] * value, 0),
+      priorDeviationBb: scores[deviation] - scores.reduce((sum, value, index) => sum + priorPolicy(root, evaluate[0])[index] * value, 0)
     };
   }
   return {
