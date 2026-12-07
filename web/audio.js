@@ -181,10 +181,6 @@ export class TableAudio {
       case 'session-loss':
         [55, 50].forEach((note, i) => this.tone(out, at + i * .11, .34, Hz(note), .068, 'triangle'));
         break;
-      case 'coach':
-        this.tone(out, at, .09, 420, .051, 'sine', 570);
-        this.tone(out, at + .083, .15, 680, .055, 'triangle');
-        break;
       default:
         this.tone(out, at, .063, 720, .088, 'triangle', 460);
     }

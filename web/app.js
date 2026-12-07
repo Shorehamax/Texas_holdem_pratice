@@ -4,6 +4,10 @@ import { animateDisclosure } from './disclosure.js';
 import { HAND_GUIDE, chipBreakdown, normalizeSettings, playerCombination, tableMoney, winningCombinations } from './presentation.js';
 import { HERO, STREETS, actionKey, applyAction, createSession, informationSet, legalActions, nextHand, potSize, tableView } from './engine.js';
 
+import { handNumber, pushHand, replayHand, retainLog, saveReview, startJournal } from './journal.js';
+import { readJournalStore, writeJournalStore } from './journal-store.js';
+import { createStatsPanel } from './stats-ui.js';
+
 const $ = id => document.getElementById(id);
 const KEY = 'riverline-session-v1';
 const PREFERENCES = 'riverline-table-settings-v1';
@@ -17,12 +21,16 @@ const locations = [[50, 90], [12, 63], [19, 25], [50, 15], [81, 25], [88, 63]];
 const wagerLocations = [[66, 78], [26, 70], [33, 24], [64, 17], [67, 24], [74, 70]];
 const colors = ['#365447', '#555242', '#4d5251', '#36585a', '#504335', '#4e5141'];
 
-let mode = 'practice';
 let session = null;
 let runtime = '';
 let generation = 0;
 let processing = false;
-let feedback = null;
+let journal = null;
+let archives = [];
+let replay = null;
+let storageError = '';
+let statsPanel;
+let replayTimer;
 let boardKey = '';
 const seatMarkupBySlot = new Map();
 const wagersBySlot = new Map();
@@ -32,7 +40,6 @@ let finishTimer;
 let preferences = readPreferences();
 const tableAudio = new TableAudio(preferences);
 let potKey = '';
-let note = '';
 let error = '';
 let requestId = 0;
 let worker = null;
@@ -50,13 +57,15 @@ function storePreferences() {
 
 function getWorker() {
   if (worker) return worker;
-  worker = new Worker(new URL('./strategy-worker.js', import.meta.url), { type: 'module' });
-  worker.addEventListener('message', async ({ data }) => {
+  const channel = new Worker(new URL('./strategy-worker.js', import.meta.url), { type: 'module' });
+  worker = channel;
+  channel.addEventListener('message', async ({ data }) => {
+    if (worker !== channel) return;
     if (data.type === 'rank') {
-      const recipient = worker;
+      const recipient = channel;
       let result = null;
       try { result = await window.riverlineDesktop?.rank(data.cards); } catch { /* built-in CPU fallback */ }
-      recipient?.postMessage({ type: 'rank-result', request: data.request, result });
+      if (worker === recipient) recipient.postMessage({ type: 'rank-result', request: data.request, result });
       return;
     }
     const request = pending.get(data.id);
@@ -65,7 +74,8 @@ function getWorker() {
     if (data.type === 'failure') request.reject(new Error(data.message));
     else request.resolve(data);
   });
-  worker.addEventListener('error', () => {
+  channel.addEventListener('error', () => {
+    if (worker !== channel) return;
     for (const request of pending.values()) request.reject(new Error('The strategy worker stopped.'));
     pending.clear();
     worker?.terminate();
@@ -78,31 +88,64 @@ function evaluate(info, action) {
   return new Promise((resolve, reject) => {
     const id = ++requestId;
     pending.set(id, { resolve, reject });
-    getWorker().postMessage({ type: 'analyze', id, info, action, native: Boolean(window.riverlineDesktop) });
+    try { getWorker().postMessage({ type: 'analyze', id, info, action, native: Boolean(window.riverlineDesktop) }); }
+    catch (error) { pending.delete(id); reject(error); }
   });
 }
 
+function persist(values) {
+  return writeJournalStore(values).catch(() => {
+    storageError = 'This browser could not save the stats. Export any logs you want to keep.';
+    statsPanel?.refresh();
+  });
+}
+
+function journalForStorage() {
+  return journal?.outcome && !archives.some(log => log.id === journal.id) ? null : journal;
+}
+
 function save() {
-  try {
-    if (session) localStorage.setItem(KEY, JSON.stringify({ session, feedback }));
-    else localStorage.removeItem(KEY);
-  } catch { /* transient sessions still work when browser storage is unavailable */ }
+  if (replay) return;
+  const record = journal?.hands.at(-1);
+  if (journal && !journal.outcome && session.status !== 'playing' && !record.pending) {
+    finishJournal(session.status);
+  } else persist({ active: journalForStorage() });
 }
 
-function restore() {
-  try {
-    const data = JSON.parse(localStorage.getItem(KEY));
-    if (!data?.session?.players?.[0] || !data.session.hand?.seats?.includes(HERO) || !['practice', 'simulation'].includes(data.session.mode)) return;
-    session = data.session;
-    feedback = data.feedback;
-    mode = session.mode;
-  } catch { /* start with a fresh lobby if the saved record cannot be read */ }
+function finishJournal(outcome) {
+  journal.outcome = outcome;
+  journal.ended = Date.now();
+  const record = journal.hands.at(-1);
+  if (record.pending) {
+    record.unreviewed = (record.unreviewed ?? 0) + 1;
+    delete record.pending;
+  }
+  archives = retainLog(archives, journal);
+  return persist({ active: journal, logs: archives });
 }
 
-function actionText(action, info) {
-  if (action.type !== 'raise') return action.type.charAt(0).toUpperCase() + action.type.slice(1);
-  if (action.to === info.legal.maxTo) return 'All-in ' + dollar(action.to);
-  return (info.legal.current ? 'Raise to ' : 'Bet ') + dollar(action.to);
+async function restore() {
+  try {
+    const saved = await readJournalStore();
+    archives = saved.logs;
+    journal = saved.active;
+    if (journal) {
+      session = replayHand(journal, journal.hands.length - 1);
+      return;
+    }
+  } catch {
+    storageError = 'Saved stats could not be loaded. You can still play and export new logs.';
+    journal = null;
+  }
+  try {
+    const old = JSON.parse(localStorage.getItem(KEY))?.session;
+    if (old?.mode !== 'simulation' || !old.players?.[HERO] || !old.hand?.seats?.includes(HERO)) return;
+    session = old;
+    journal = startJournal(old, crypto.randomUUID());
+    if (session.status !== 'playing') await finishJournal(session.status);
+    else await persist({ active: journal });
+    if (!storageError) localStorage.removeItem(KEY);
+  } catch { /* A damaged legacy save leaves the setup available. */ }
 }
 
 function publicMove(move) {
@@ -345,8 +388,8 @@ function renderTable() {
   const roster = session?.handNumber > 1 && (
     [...session.leaves.map(item => item.name + (item.busted ? ' busted' : ' left')), ...session.joins.map(name => name + ' joined')].join(' · ')
   );
-  const status = error || (view?.result ? resultText(view) : note || roster) ||
-    (!view ? 'Start a ' + mode + ' session to take your seat.' : view.actor === HERO ? 'Action is on you.' : view.seats[view.actor]?.name + ' is thinking…');
+  const status = error || (view?.result ? resultText(view) : roster) ||
+    (!view ? 'Set a bankroll target to take your seat.' : view.actor === HERO ? (replay ? 'Your recorded turn.' : 'Action is on you.') : view.seats[view.actor]?.name + (replay ? ' to act.' : ' is thinking…'));
   if ($('table-note').textContent !== status) $('table-note').textContent = status;
 }
 
@@ -367,9 +410,13 @@ function showSessionFinish(status) {
 
 function playTableMove(action) {
   const oldStatus = session.status;
+  const actor = session.hand.actor;
   const oldStreet = session.hand.street;
   const money = tableMoney(session.hand);
   applyAction(session, action);
+  const record = journal.hands.at(-1);
+  record.moves.push(action);
+  if (actor === HERO) record.pending = record.moves.length;
   tableAudio.play(action.type === 'raise' || action.type === 'call' ? 'chips' : action.type);
   if (session.hand.street !== oldStreet) {
     if (money.wagers.some(Boolean)) tableAudio.play('sweep', .12);
@@ -382,13 +429,19 @@ function playTableMove(action) {
 }
 
 function renderActions() {
+  $('action-dock').hidden = Boolean(replay);
+  $('replay-dock').hidden = !replay;
+  if (replay) {
+    renderReplay();
+    return;
+  }
   const legal = session && session.hand.actor === HERO && !processing ? legalActions(session) : null;
   const result = session?.hand.result;
   const noAction = !legal || Boolean(result);
   $('fold').hidden = Boolean(result);
   $('passive').hidden = Boolean(result);
   $('show-raise').hidden = Boolean(result);
-  $('next-hand').hidden = !result || session.status !== 'playing';
+  $('next-hand').hidden = !result || session.status !== 'playing' || processing;
   $('retry').hidden = !error || !session || session.hand.actor === HERO || Boolean(result);
   $('fold').disabled = noAction || !legal.toCall;
   $('passive').disabled = noAction;
@@ -401,22 +454,13 @@ function renderActions() {
   $('action-status').textContent = !session ? 'Waiting to deal' : session.status === 'won' ? 'Target bankroll reached' :
     session.status === 'busted' ? 'Your stack is empty' : result ? 'Hand complete' :
     legal ? call ? dollar(call) + ' to call' : 'You can check or bet' :
-    session.hand.actor === HERO ? 'Reviewing your decision…' : 'Opponent to act';
+    session.hand.actor === HERO ? 'Your turn' : 'Opponent to act';
 }
 
 function renderSidebar() {
   $('setup').hidden = Boolean(session);
   $('room-poster').hidden = Boolean(session);
   $('session-panel').hidden = !session;
-  $('practice-fields').hidden = mode !== 'practice';
-  $('simulation-fields').hidden = mode !== 'simulation';
-  $('target').disabled = mode !== 'simulation';
-  $('opponents').disabled = mode !== 'simulation';
-  $('setup-icon').textContent = mode === 'practice' ? '♠' : '♦';
-  $('setup-heading').textContent = mode === 'practice' ? 'Practice session' : 'Bankroll simulation';
-  $('setup-subheading').textContent = mode === 'practice' ? 'Coached play' : 'Unassisted play';
-  $('launch').textContent = mode === 'practice' ? 'Start practice' : 'Start simulation';
-  $('coach').hidden = !session || mode !== 'practice';
   $('hand-log').hidden = !session;
   if (!session) return;
 
@@ -425,71 +469,34 @@ function renderSidebar() {
   $('stack-value').textContent = dollar(stack);
   $('stack-change').textContent = signed(change) + ' from start';
   $('stack-change').classList.toggle('down', change < 0);
-  $('stats-icon').textContent = mode === 'practice' ? '♠' : '♦';
-  $('stats-title').textContent = mode === 'practice' ? 'Practice session' : 'Bankroll run';
-  $('stats-caption').textContent = session.status === 'playing' ? 'Active table' : session.status === 'won' ? 'Target reached' : 'Finished';
+  $('stats-caption').textContent = replay ? 'Recorded hand' : session.status === 'playing' ? 'Active table' :
+    session.status === 'won' ? 'Target reached' : 'Finished';
   $('goal-block').hidden = !session.target;
   if (session.target) {
     $('goal-value').textContent = dollar(session.target);
     $('goal-progress').value = Math.min(100, stack / session.target * 100);
   }
-  const options = [['Opponents', String(session.players.filter(Boolean).length - 1)]];
-  if (mode === 'practice') {
-    options.push(['Decisions reviewed', session.stats.decisions], ['Moves corrected', session.stats.corrections],
-      ['Est. EV missed', (session.stats.evLoss / session.bb).toFixed(2) + ' bb']);
-  } else options.push(['Starting stack', dollar(session.startingStack)], ['Peak stack', dollar(session.stats.peak)]);
+  const options = [['Opponents', String(session.players.filter(Boolean).length - 1)],
+    ['Starting stack', dollar(session.startingStack)], ['Peak stack', dollar(session.stats.peak)]];
   $('session-stats').innerHTML = options.map(([label, value]) => '<div><dt>' + label + '</dt><dd>' + value + '</dd></div>').join('');
   $('log-items').innerHTML = session.hand.history.length
     ? session.hand.history.map(move => '<li>' + STREETS[move.street] + ' · ' + escape(move.name) + ' · ' + escape(publicMove(move)) + '</li>').join('')
     : '<li>No actions yet</li>';
-  renderCoach();
-}
-
-function renderCoach() {
-  if (!feedback) {
-    $('coach-model').textContent = 'Engine estimate';
-    $('coach-body').innerHTML = '<p>Your next decision will appear here.</p>';
-    return;
-  }
-  const { assessment, analysis, info } = feedback;
-  const choice = actionText(assessment.chosen, info);
-  const applied = actionText(assessment.applied, info);
-  $('coach-model').textContent = STREETS[info.street] + ' · ' + analysis.model;
-  const odds = info.legal.toCall / Math.max(1, potSize(info.contributions) + info.legal.toCall);
-  let reason;
-  if (assessment.applied.type === 'fold') reason = 'Continuing loses value against the estimated ranges and the price of the call.';
-  else if (assessment.applied.type === 'call') reason = 'Calling captures more estimated value than folding or increasing the bet.';
-  else if (assessment.applied.type === 'raise') reason = 'This size earns the most estimated value from likely calls, folds and showdown payouts.';
-  else reason = 'Checking preserves more estimated value than committing additional chips here.';
-  if (!assessment.corrected && actionKey(analysis.best) !== actionKey(assessment.chosen)) {
-    reason = 'Your move is within the coaching margin. The estimated difference is small enough to play your choice.';
-  }
-  const equity = Math.round(100 * analysis.equity) + '% estimated showdown equity' +
-    (info.legal.toCall ? ' · ' + Math.round(100 * odds) + '% immediate pot odds' : '');
-  const selected = assessment.corrected ? choice + ' replaced with ' + applied : applied + ' accepted';
-  const secondary = analysis.rows.some(row => row.frequency !== undefined);
-  $('coach-body').innerHTML = '<div class="coach-feedback"><strong class="coach-label' +
-    (assessment.corrected ? ' adjusted' : '') + '">' + escape(selected) + '</strong><p>' + escape(reason) +
-    '</p><p>' + escape(equity) + '</p><table class="ev-table"><thead><tr><th>Action</th>' +
-    (secondary ? '<th>Mix</th>' : '') + '<th>Est. EV</th></tr></thead><tbody>' +
-    analysis.rows.map((row, index) => '<tr' + (index === 0 ? ' class="best"' : '') + '><td>' +
-      escape(actionText(row.action, info)) + '</td>' + (secondary ? '<td>' + Math.round(row.frequency * 100) + '%</td>' : '') +
-      '<td>' + bbValue(row.ev / info.bb) + '</td></tr>').join('') + '</tbody></table></div>';
 }
 
 function render() {
-  $('room-title-lead').textContent = mode === 'practice' ? 'Practice' : 'Bankroll';
-  $('room-title-tail').textContent = mode === 'practice' ? 'table' : 'simulation';
-  $('backend').textContent = runtime === 'CUDA' ? 'CUDA equity' : runtime === 'Native CPU' ? 'Native CPU' : 'CPU strategy';
-  $('new-session').hidden = !session;
-  for (const button of document.querySelectorAll('[data-mode]')) button.setAttribute('aria-pressed', String(button.dataset.mode === mode));
+  $('room-title-lead').textContent = replay ? 'Session' : 'Bankroll';
+  $('room-title-tail').textContent = replay ? 'replay' : 'simulation';
+  $('backend').textContent = replay ? 'Read only' : runtime === 'CUDA' ? 'CUDA equity' : runtime === 'Native CPU' ? 'Native CPU' : 'CPU strategy';
+  $('new-session').hidden = !session || Boolean(replay);
   renderTable();
   renderActions();
   renderSidebar();
+  statsPanel?.refresh();
 }
 
 async function opponents() {
-  if (!session || processing || session.hand.result || session.hand.actor === HERO) return;
+  if (replay || !session || processing || session.hand.result || session.hand.actor === HERO) return;
   const token = generation;
   processing = true;
   try {
@@ -512,56 +519,173 @@ async function opponents() {
   }
 }
 
-async function play(action) {
-  if (!session || processing || session.hand.actor !== HERO) return;
+async function reviewPending(info) {
+  const record = journal?.hands.at(-1);
+  const step = record?.pending;
+  if (!step) return;
   const token = generation;
-  error = '';
-  note = '';
   processing = true;
   render();
   try {
-    if (mode === 'practice') {
-      const info = informationSet(session);
-      const { result, feedback: assessment } = await evaluate(info, action);
-      if (token !== generation) return;
-      runtime = result.backend;
-      feedback = { assessment, analysis: result, info };
-      playTableMove(assessment.applied);
-      session.stats.decisions++;
-      session.stats.evLoss += assessment.loss;
-      if (assessment.corrected) {
-        tableAudio.play('coach', .12);
-        session.stats.corrections++;
-        note = 'Coach applied ' + actionText(assessment.applied, info).toLowerCase() + '.';
-      }
-    } else playTableMove(action);
-    save();
-  } catch (failure) {
-    if (token === generation) error = 'Could not apply this move. ' + failure.message;
+    const position = info ?? informationSet(replayHand(journal, journal.hands.length - 1, step - 1));
+    const { result, feedback } = await evaluate(position, record.moves[step - 1]);
+    if (token !== generation) return;
+    runtime = result.backend;
+    saveReview(record, step, position, result, feedback);
+  } catch {
+    if (token !== generation) return;
+    delete record.pending;
+    record.unreviewed = (record.unreviewed ?? 0) + 1;
   } finally {
     if (token === generation) {
       processing = false;
+      save();
       render();
-      if (!error) opponents();
     }
   }
 }
 
-function reset(nextMode) {
+async function resumeTable() {
+  const token = generation;
+  await reviewPending();
+  if (token === generation && !replay) {
+    save();
+    opponents();
+  }
+}
+
+async function play(action) {
+  if (replay || !session || processing || session.hand.actor !== HERO) return;
+  error = '';
+  const token = generation;
+  try {
+    const info = informationSet(session);
+    playTableMove(action);
+    save();
+    await reviewPending(info);
+    if (token === generation) opponents();
+  } catch (failure) {
+    if (token === generation) {
+      error = 'Could not apply this move. ' + failure.message;
+      render();
+    }
+  }
+}
+
+function stopWork() {
   generation++;
+  const stopped = worker;
+  worker = null;
+  stopped?.terminate();
+  for (const request of pending.values()) request.reject(new Error('The table changed.'));
+  pending.clear();
+  processing = false;
   clearTimeout(finishTimer);
   $('session-finish').hidden = true;
   $('finish-announcement').textContent = '';
-  session = null;
-  mode = nextMode;
-  feedback = null;
-  processing = false;
-  note = '';
-  error = '';
   $('raise-controls').hidden = true;
+  error = '';
+}
+
+function reset() {
+  stopWork();
+  if (journal && !journal.outcome) {
+    const ending = session.status === 'playing' ? 'ended' : session.status;
+    finishJournal(ending);
+  }
+  session = null;
+  journal = null;
   $('setup-error').hidden = true;
-  save();
+  persist({ active: null, logs: archives });
   render();
+  $('target').focus({ preventScroll: true });
+  $('setup').scrollIntoView({ block: 'nearest' });
+}
+
+function startReplay(log, index = 0, step = 0) {
+  if (replay) stopReplayTimer();
+  const live = replay ? replay.live : session;
+  stopWork();
+  replay = { log, live, index, step };
+  $('replay-hand').replaceChildren(...log.hands.map((hand, index) =>
+    new Option('Hand ' + handNumber(log, index), String(index))));
+  moveReplay(index, step);
+  document.querySelector('.table-box').scrollIntoView({ block: 'start' });
+  $('replay-play').focus({ preventScroll: true });
+}
+
+function stopReplayTimer() {
+  clearInterval(replayTimer);
+  replayTimer = undefined;
+}
+
+function endReplay() {
+  if (!replay) return;
+  stopReplayTimer();
+  session = replay.live;
+  replay = null;
+  render();
+  $('open-stats').focus({ preventScroll: true });
+  resumeTable();
+}
+
+function moveReplay(index, step) {
+  replay.index = index;
+  replay.step = step;
+  session = replayHand(replay.log, index, step);
+  render();
+}
+
+function advanceReplay(amount) {
+  const { log, index, step } = replay;
+  const end = log.hands[index].moves.length;
+  if (step + amount >= 0 && step + amount <= end) moveReplay(index, step + amount);
+  else if (amount > 0 && index + 1 < log.hands.length) moveReplay(index + 1, 0);
+  else if (amount < 0 && index > 0) moveReplay(index - 1, log.hands[index - 1].moves.length);
+  else {
+    stopReplayTimer();
+    renderReplay();
+  }
+}
+
+function renderReplay() {
+  const { log, index, step } = replay;
+  const count = log.hands[index].moves.length;
+  if (replay.streetIndex !== index) {
+    const first = replayHand(log, index, 0);
+    const last = replayHand(log, index);
+    const streetSteps = new Map([[first.hand.street, 0]]);
+    last.hand.history.slice(first.hand.history.length).forEach((move, step) => {
+      if (!streetSteps.has(move.street)) streetSteps.set(move.street, step);
+    });
+    if (!streetSteps.has(last.hand.street)) streetSteps.set(last.hand.street, count);
+    $('replay-streets').replaceChildren(...STREETS.map((name, street) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = name;
+      button.dataset.street = street;
+      button.disabled = !streetSteps.has(street);
+      button.addEventListener('click', () => {
+        stopReplayTimer();
+        moveReplay(index, streetSteps.get(street));
+      });
+      return button;
+    }));
+    replay.streetIndex = index;
+  }
+  for (const button of $('replay-streets').children) {
+    button.setAttribute('aria-pressed', String(Number(button.dataset.street) === session.hand.street));
+  }
+  $('replay-position').textContent = 'Hand ' + handNumber(log, index) + ' · ' + STREETS[session.hand.street];
+  $('replay-hand').value = index;
+  $('replay-step').max = count;
+  $('replay-step').value = step;
+  $('replay-step').disabled = !count;
+  $('replay-step-label').textContent = step + ' / ' + count;
+  $('replay-prev').disabled = index === 0 && step === 0;
+  $('replay-next').disabled = index === log.hands.length - 1 && step === count;
+  $('replay-play').disabled = $('replay-next').disabled && !replayTimer;
+  $('replay-play').textContent = replayTimer ? 'Pause' : 'Play';
 }
 
 function syncRaise(to, legal) {
@@ -571,7 +695,7 @@ function syncRaise(to, legal) {
 }
 
 function openRaise() {
-  const legal = session && !processing && legalActions(session);
+  const legal = !replay && session && !processing && legalActions(session);
   if (!legal?.canRaise || session.hand.actor !== HERO) return;
   const form = $('raise-controls');
   form.hidden = !form.hidden;
@@ -586,21 +710,39 @@ function openRaise() {
   $('raise-amount').focus();
 }
 
-document.querySelectorAll('[data-mode]').forEach(button => button.addEventListener('click', () => {
-  if (button.dataset.mode !== mode) {
-    if (session && session.status === 'playing' && !window.confirm('End the current session and switch modes?')) return;
-    reset(button.dataset.mode);
-  }
-}));
-
+const restartDialog = $('restart-dialog');
 $('new-session').addEventListener('click', () => {
-  if (session?.status !== 'playing' || window.confirm('End the current session and return to setup?')) reset(mode);
+  if (session?.status !== 'playing') reset();
+  else restartDialog.showModal();
 });
+$('keep-session').addEventListener('click', () => restartDialog.close());
+$('confirm-restart').addEventListener('click', () => {
+  restartDialog.close();
+  reset();
+});
+$('end-replay').addEventListener('click', endReplay);
+$('replay-hand').addEventListener('change', () => {
+  stopReplayTimer();
+  moveReplay(Number($('replay-hand').value), 0);
+});
+$('replay-step').addEventListener('input', () => {
+  stopReplayTimer();
+  moveReplay(replay.index, Number($('replay-step').value));
+});
+$('replay-prev').addEventListener('click', () => { stopReplayTimer(); advanceReplay(-1); });
+$('replay-next').addEventListener('click', () => { stopReplayTimer(); advanceReplay(1); });
+$('replay-play').addEventListener('click', () => {
+  if (replayTimer) stopReplayTimer();
+  else replayTimer = setInterval(() => advanceReplay(1), 680);
+  renderReplay();
+});
+
 $('setup').addEventListener('submit', event => {
   event.preventDefault();
   try {
     const seed = crypto.getRandomValues(new Uint32Array(1))[0];
-    session = createSession({ mode, target: Math.round($('target').valueAsNumber * 100), opponents: Number($('opponents').value), seed });
+    session = createSession({ target: Math.round($('target').valueAsNumber * 100), opponents: Number($('opponents').value), seed });
+    journal = startJournal(session, crypto.randomUUID());
     $('setup-error').hidden = true;
     tableAudio.play('deal', .09);
     tableAudio.play('chips', .20);
@@ -622,9 +764,9 @@ $('passive').addEventListener('click', () => {
 });
 $('show-raise').addEventListener('click', openRaise);
 $('next-hand').addEventListener('click', () => {
-  note = '';
   error = '';
-  if (session && nextHand(session)) {
+  if (!replay && session && !processing && nextHand(session)) {
+    pushHand(journal, session);
     tableAudio.play('deal', .09);
     tableAudio.play('chips', .20);
     save();
@@ -635,7 +777,8 @@ $('next-hand').addEventListener('click', () => {
 $('raise-range').addEventListener('input', () => { $('raise-amount').value = (Number($('raise-range').value) / 100).toFixed(2); });
 $('raise-amount').addEventListener('input', () => { $('raise-range').value = Math.round($('raise-amount').valueAsNumber * 100); });
 for (const button of document.querySelectorAll('[data-size]')) button.addEventListener('click', () => {
-  const legal = legalActions(session);
+  const legal = !replay && session && legalActions(session);
+  if (!legal?.canRaise) return;
   const size = button.dataset.size;
   const value = size === 'min' ? legal.minTo : size === 'max' ? legal.maxTo :
     legal.current + Math.round((potSize(session.hand.contributions) + legal.toCall) * Number(size));
@@ -652,7 +795,7 @@ $('retry').addEventListener('click', () => {
   }
 });
 document.addEventListener('keydown', event => {
-  if ($('settings-dialog').open || event.altKey || event.ctrlKey || event.metaKey || event.repeat || /^(INPUT|SELECT|TEXTAREA|BUTTON)$/.test(event.target.tagName)) return;
+  if (replay || document.querySelector('dialog[open]') || event.altKey || event.ctrlKey || event.metaKey || event.repeat || /^(INPUT|SELECT|TEXTAREA|BUTTON)$/.test(event.target.tagName)) return;
   const control = ({ f: 'fold', c: 'passive', r: 'show-raise' })[event.key.toLowerCase()];
   if (control && !$(control).disabled && !$(control).hidden) {
     event.preventDefault();
@@ -716,6 +859,15 @@ $('rank-guide').innerHTML = HAND_GUIDE.map(item =>
 
 for (const details of document.querySelectorAll('[data-animated-disclosure]')) animateDisclosure(details);
 
-restore();
+statsPanel = createStatsPanel({
+  getContext: () => ({ session, journal, archives, replay, storageError }),
+  startReplay,
+  changeArchives: logs => { archives = logs; persist({ logs, active: journalForStorage() }); },
+  dollar, signed, escape, publicMove
+});
 render();
-opponents();
+await restore();
+$('launch').disabled = false;
+$('open-stats').disabled = false;
+render();
+resumeTable();

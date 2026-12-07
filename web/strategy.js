@@ -296,11 +296,9 @@ export async function analyze(info, extra = null, nativeRank, settings = {}) {
   };
 }
 
-export function grade(info, action, analysis) {
+export function reviewDecision(action, analysis) {
   const chosen = analysis.rows.find(row => actionKey(row.action) === actionKey(action));
   const best = analysis.rows[0];
   if (!chosen) throw new Error('The strategy must evaluate the selected action.');
-  const loss = Math.max(0, best.ev - chosen.ev);
-  const margin = analysis.model.startsWith('Heads-up') ? .24 : .36;
-  return { chosen: action, applied: loss > margin * info.bb ? best.action : action, loss, corrected: loss > margin * info.bb };
+  return { chosen: action, loss: Math.max(0, best.ev - chosen.ev) };
 }

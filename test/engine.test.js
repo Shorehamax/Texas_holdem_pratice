@@ -6,7 +6,7 @@ import { DECK, handName, pack, randomStream, rankHand, shuffle } from '../web/ca
 import {
   applyAction, awardPots, createSession, informationSet, legalActions, nextHand, potSize, returnUncalled
 } from '../web/engine.js';
-import { analyze, candidates, grade, riverStrengths } from '../web/strategy.js';
+import { analyze, candidates, reviewDecision, riverStrengths } from '../web/strategy.js';
 
 const total = game => game.players.reduce((sum, player) => sum + (player?.stack ?? 0), 0);
 const sim = (seed, opponents = 1, target = 1_000_000) => createSession({ mode: 'simulation', target, opponents, seed });
@@ -108,7 +108,7 @@ test('information sets exclude other private cards and future board cards', () =
   assert.equal(before.deck, undefined);
 });
 
-test('the coach replaces material mistakes and reports actual action EV estimates', async () => {
+test('decision review preserves the actual action and measures its estimated EV loss', async () => {
   const game = sim(411, 2);
   const info = informationSet(game);
   const result = await analyze(info);
@@ -116,9 +116,9 @@ test('the coach replaces material mistakes and reports actual action EV estimate
   assert.ok(result.equity >= 0 && result.equity <= 1);
   const best = result.rows[0];
   const worst = result.rows.at(-1);
-  assert.equal(grade(info, best.action, result).corrected, false);
-  assert.equal(grade(info, worst.action, result).corrected, true);
-  assert.deepEqual(grade(info, worst.action, result).applied, best.action);
+  assert.equal(reviewDecision(best.action, result).loss, 0);
+  assert.ok(reviewDecision(worst.action, result).loss > 0);
+  assert.deepEqual(reviewDecision(worst.action, result).chosen, worst.action);
 });
 
 test('heads-up river solver returns a legal probability distribution', async () => {

@@ -6,27 +6,24 @@ export const MAX_SEATS = 6;
 export const MIN_TARGET = 1_000_000;
 export const MAX_TARGET = 10_000_000_000;
 const NAMES = ['Mira', 'Rowan', 'Jules', 'Vale', 'Sloane', 'Inez', 'Dorian', 'Sasha', 'Remy', 'Lane', 'Noor', 'Tess', 'Rafi', 'Quinn', 'Elias', 'Arden', 'Ari', 'River', 'Lena', 'Ren', 'Nico', 'Mika'];
-const dollars = [200, 500, 1000, 2000, 2500];
 const integer = (random, min, max) => min + Math.floor(random() * (max - min + 1));
 
-export function createSession({ mode, target, opponents, seed }) {
-  if (mode !== 'practice' && mode !== 'simulation') throw new Error('Choose a game mode.');
+export function createSession({ target, opponents, seed }) {
   const random = randomStream(seed);
-  if (mode === 'simulation' && (!Number.isSafeInteger(target) || target % 10 || target < MIN_TARGET || target > MAX_TARGET)) {
+  if (!Number.isSafeInteger(target) || target % 10 || target < MIN_TARGET || target > MAX_TARGET) {
     throw new Error('Enter a target from $10,000 to $100,000,000 in whole dollars.');
   }
-  if (mode === 'simulation' && (!Number.isInteger(opponents) || opponents < 1 || opponents > 5)) {
+  if (!Number.isInteger(opponents) || opponents < 1 || opponents > 5) {
     throw new Error('Choose one to five opponents.');
   }
-  const practice = mode === 'practice';
-  const maxOpponents = practice ? integer(random, 1, 5) : opponents;
-  const bb = practice ? dollars[integer(random, 0, dollars.length - 1)] : Math.max(1000, Math.round(target / 1000));
-  const startingStack = practice ? bb * integer(random, 60, 160) : target / 10;
+  const maxOpponents = opponents;
+  const bb = Math.max(1000, Math.round(target / 1000));
+  const startingStack = target / 10;
   const session = {
-    mode, target: practice ? null : target, maxOpponents, bb, sb: Math.floor(bb / 2), startingStack,
+    mode: 'simulation', target, maxOpponents, bb, sb: Math.floor(bb / 2), startingStack,
     seed: seed >>> 0, handNumber: 0, button: integer(random, 0, maxOpponents),
     players: Array(MAX_SEATS).fill(null), hand: null, nextIdentity: 0, status: 'playing',
-    stats: { decisions: 0, corrections: 0, evLoss: 0, peak: startingStack }, joins: [], leaves: []
+    stats: { peak: startingStack }, joins: [], leaves: []
   };
   session.players[HERO] = { id: -1, name: 'You', stack: startingStack };
   for (let seat = 1; seat <= maxOpponents; seat++) addNpc(session, seat, random);
@@ -105,7 +102,7 @@ export function nextHand(session) {
   for (let seat = 1; seat <= session.maxOpponents; seat++) {
     const player = session.players[seat];
     if (!player) continue;
-    const voluntary = session.mode === 'simulation' && session.handNumber >= 3 &&
+    const voluntary = session.handNumber >= 3 &&
       random() < (player.stack < session.bb * 12 ? .19 : player.stack > session.bb * 220 ? .12 : .035);
     if (player.stack === 0 || voluntary) {
       session.leaves.push({ name: player.name, busted: player.stack === 0 });
@@ -115,7 +112,7 @@ export function nextHand(session) {
   let remaining = session.players.filter(Boolean).length - 1;
   for (let seat = 1; seat <= session.maxOpponents; seat++) {
     if (session.players[seat]) continue;
-    if (!remaining || session.mode === 'practice' || random() < .68) {
+    if (!remaining || random() < .68) {
       addNpc(session, seat, random);
       remaining++;
     }

@@ -1,4 +1,4 @@
-import { analyze, grade } from './strategy.js';
+import { analyze, reviewDecision } from './strategy.js';
 
 let bridgeSequence = 0;
 const pending = new Map();
@@ -20,7 +20,7 @@ self.addEventListener('message', async ({ data }) => {
   if (data.type !== 'analyze') return;
   try {
     const result = await analyze(data.info, data.action, data.native ? nativeRank : undefined);
-    postMessage({ type: 'result', id: data.id, result, feedback: data.action ? grade(data.info, data.action, result) : null });
+    postMessage({ type: 'result', id: data.id, result, feedback: data.action ? reviewDecision(data.action, result) : null });
   } catch (error) {
     postMessage({ type: 'failure', id: data.id, message: error.message });
   }

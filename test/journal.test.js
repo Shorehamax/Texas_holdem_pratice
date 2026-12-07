@@ -1,0 +1,94 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { applyAction, createSession, informationSet, legalActions, nextHand, tableView } from '../web/engine.js';
+import { handStats, importJournal, LOG_LIMIT, pushHand, replayHand, retainLog, saveReview, sessionStats, startJournal } from '../web/journal.js';
+
+function deal(seed = 456) {
+  return createSession({ target: 1_000_000, opponents: 1, seed });
+}
+
+function apply(game, journal, action) {
+  applyAction(game, action);
+  journal.hands.at(-1).moves.push(action);
+}
+
+function callDown(game, journal) {
+  while (!game.hand.result) {
+    apply(game, journal, { type: legalActions(game).toCall ? 'call' : 'check' });
+  }
+}
+
+test('round-trip journal jumps to a hand and replays every action without changing the live table', () => {
+  const game = deal();
+  const log = startJournal(game, 'two-hands', 100);
+  const original = structuredClone(game);
+  assert.deepEqual(replayHand(log, 0, 0), original);
+  callDown(game, log);
+  const first = structuredClone(game);
+  assert.equal(nextHand(game), true);
+  pushHand(log, game);
+  const secondStart = structuredClone(game);
+  apply(game, log, { type: 'raise', to: legalActions(game).minTo });
+  assert.deepEqual(replayHand(log, 1, 0), secondStart);
+  log.ended = 200;
+  log.outcome = 'ended';
+  const loaded = importJournal(JSON.stringify(log));
+  assert.deepEqual(replayHand(loaded, 0), first);
+  assert.deepEqual(replayHand(loaded, 1), game);
+  assert.deepEqual(replayHand(loaded, 1, 0), secondStart);
+  assert.equal(tableView(replayHand(loaded, 1, 0)).seats[1].cards, null);
+  const stats = sessionStats(loaded);
+  assert.equal(stats.dealt, 1);
+  assert.equal(stats.hands, 2);
+  assert.equal(stats.net, first.players[0].stack - original.startingStack);
+  assert.equal(stats.pastStacks.at(-1), first.players[0].stack);
+});
+
+test('solver reviews become visible only after their recorded decision', () => {
+  const game = deal();
+  const log = startJournal(game, 'review');
+  const record = log.hands[0];
+  while (!game.hand.result && game.hand.actor !== 0) apply(game, log, { type: 'call' });
+  const info = informationSet(game);
+  const chosen = { type: info.legal.toCall ? 'call' : 'check' };
+  const best = { type: 'raise', to: info.legal.minTo };
+  apply(game, log, chosen);
+  const step = record.moves.length;
+  saveReview(record, step, info, { equity: .34, model: 'Heads-up MCCFR', best,
+    rows: [{ action: best, ev: 650, frequency: .9 }, { action: chosen, ev: 150, frequency: .1 }] },
+  { loss: 500, chosen });
+  assert.equal(handStats(replayHand(log, 0, step - 1), record, step - 1).reviews.length, 0);
+  assert.equal(handStats(replayHand(log, 0, step), record, step).reviews[0].loss, 500);
+  assert.equal(sessionStats(log).leaks[0].hand, 1);
+  assert.equal(sessionStats(log).evLoss, 500);
+});
+
+test('completed logs validate the final bankroll status and reject tampered actions', () => {
+  const game = deal();
+  const board = [4, 21, 27, 45, 49];
+  game.hand.hole[0] = [12, 25];
+  game.hand.hole[1] = [0, 15];
+  game.hand.deck = [board[4], 41, board[3], 40, board[2], board[1], board[0], 39];
+  for (let seat = 0; seat < 2; seat++) game.players[seat].stack = 500_000 - game.hand.wagers[seat];
+  const log = startJournal(game, 'winner', 100);
+  apply(game, log, { type: 'raise', to: legalActions(game).maxTo });
+  apply(game, log, { type: 'call' });
+  assert.equal(game.status, 'won');
+  log.ended = 200;
+  log.outcome = 'won';
+  assert.equal(importJournal(JSON.stringify(log)).outcome, 'won');
+  assert.throws(() => importJournal(JSON.stringify({ ...log, outcome: 'busted' })), /recorded outcome/);
+  log.hands[0].moves[0] = { type: 'raise', to: 8_000_000 };
+  assert.throws(() => importJournal(JSON.stringify(log)), /action is unavailable/);
+});
+
+test('archive storage retains at most ten logs and refreshes an imported duplicate', () => {
+  let retained = [];
+  for (let i = 0; i < LOG_LIMIT + 2; i++) retained = retainLog(retained, { id: String(i) });
+  assert.equal(retained.length, LOG_LIMIT);
+  assert.equal(retained.at(-1).id, '2');
+  retained = retainLog(retained, { id: '4', outcome: 'won' });
+  assert.equal(retained[0].id, '4');
+  assert.equal(retained[0].outcome, 'won');
+  assert.equal(new Set(retained.map(log => log.id)).size, LOG_LIMIT);
+});

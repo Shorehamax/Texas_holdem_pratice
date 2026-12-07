@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0b0d0b">
-  <meta name="description" content="Practice No-Limit Texas Hold’em with decision coaching or chase a virtual bankroll target.">
+  <meta name="description" content="Play No-Limit Texas Hold’em, track your bankroll, and review every recorded decision.">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
-  <title>Riverline · Texas Hold’em Trainer</title>
+  <title>Riverline · Texas Hold’em</title>
   <link rel="icon" href="./assets/logo.png">
   <link rel="preload" href="./assets/fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="./assets/fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
@@ -22,12 +22,8 @@
         <!-- build-version -->
       </span>
     </div>
-    <nav class="mode-switch" aria-label="Game mode">
-      <button type="button" data-mode="practice" aria-pressed="true">Practice</button>
-      <button type="button" data-mode="simulation" aria-pressed="false">Simulation</button>
-    </nav>
     <div class="top-tools">
-      <span class="play-money">Virtual chips</span>
+      <button type="button" id="open-stats" disabled class="button secondary" aria-haspopup="dialog"><span aria-hidden="true">◈</span> Stats</button>
       <button type="button" id="open-settings" class="button settings-button" aria-haspopup="dialog"><span aria-hidden="true">⚙</span> Settings</button>
     </div>
   </header>
@@ -35,7 +31,7 @@
     <header class="room-header">
       <div>
         <p class="kicker" id="room-format">NO-LIMIT TEXAS HOLD’EM</p>
-        <h1 id="room-title"><span id="room-title-lead">Practice</span> <em id="room-title-tail">table</em></h1>
+        <h1 id="room-title"><span id="room-title-lead">Bankroll</span> <em id="room-title-tail">simulation</em></h1>
       </div>
       <div class="room-tools">
         <span id="backend" class="backend">CPU strategy</span>
@@ -73,9 +69,27 @@
               <div><span>Your hand</span><strong id="current-hand-name"></strong></div>
               <span id="current-hand-detail" class="current-hand-detail"></span>
             </div>
-            <div id="table-note" class="table-note" role="status">Start a practice session to take your seat.</div>
+            <div id="table-note" class="table-note" role="status">Set a bankroll target to take your seat.</div>
           </div>
         </div>
+        <section class="panel replay-dock" id="replay-dock" aria-label="Replay controls" hidden>
+          <div class="replay-head">
+            <div><span class="kicker">SESSION REPLAY</span><strong id="replay-position"></strong></div>
+            <button type="button" class="button secondary" id="end-replay">End replay</button>
+          </div>
+          <div class="replay-controls">
+            <label for="replay-hand" class="sr-only">Jump to a hand</label>
+            <select id="replay-hand"></select>
+            <button type="button" class="button secondary" id="replay-prev" aria-label="Previous action">Previous</button>
+            <button type="button" class="button primary" id="replay-play">Play</button>
+            <button type="button" class="button secondary" id="replay-next" aria-label="Next action">Next</button>
+          </div>
+          <div class="replay-streets" id="replay-streets" aria-label="Jump to a betting street"></div>
+          <div class="replay-scrubber">
+            <input type="range" id="replay-step" min="0" value="0" aria-label="Action within the selected hand">
+            <output id="replay-step-label" for="replay-step"></output>
+          </div>
+        </section>
         <div class="action-dock" id="action-dock">
           <div class="action-context">
             <p id="action-label" class="kicker">YOUR ACTION</p>
@@ -109,22 +123,15 @@
       <aside class="side-column" aria-label="Session details">
         <form id="setup" class="panel setup">
           <div class="panel-heading">
-            <span class="panel-icon" aria-hidden="true" id="setup-icon">♠</span>
-            <div><h2 id="setup-heading">Practice session</h2><p id="setup-subheading">Coached play</p></div>
+            <span class="panel-icon" aria-hidden="true">♦</span>
+            <div><h2>New session</h2><p>No-Limit Hold’em · Virtual chips</p></div>
           </div>
-          <div id="practice-fields">
-            <p>Make your decision, see the estimated EV, and continue with the coach’s move when the engine finds a material mistake.</p>
-            <dl class="settings-list"><div><dt>Table size</dt><dd>2–6 players</dd></div><div><dt>Starting stacks</dt><dd>Randomized</dd></div></dl>
-          </div>
-          <div id="simulation-fields" hidden>
-            <p>Build your stack to the target. Opponents can join, leave, or bust between hands.</p>
-            <label class="field-label" for="target">Target bankroll</label>
-            <div class="money-input"><span>$</span><input id="target" type="number" min="10000" max="100000000" step="1" value="10000" required></div>
-            <label class="field-label" for="opponents">NPC seats</label>
-            <select id="opponents"><option value="1">1 opponent · Heads-up</option><option value="2">2 opponents</option><option value="3" selected>3 opponents</option><option value="4">4 opponents</option><option value="5">5 opponents · Six-max</option></select>
-            <dl class="settings-list starting"><div><dt>Your opening stack</dt><dd id="starting-preview">$1,000</dd></div></dl>
-          </div>
-          <button class="button primary launch" id="launch" type="submit">Start practice</button>
+          <label class="field-label" for="target">Target bankroll</label>
+          <div class="money-input"><span>$</span><input id="target" type="number" min="10000" max="100000000" step="1" value="10000" required></div>
+          <label class="field-label" for="opponents">NPC seats</label>
+          <select id="opponents"><option value="1">1 opponent · Heads-up</option><option value="2">2 opponents</option><option value="3" selected>3 opponents</option><option value="4">4 opponents</option><option value="5">5 opponents · Six-max</option></select>
+          <dl class="settings-list starting"><div><dt>Your opening stack</dt><dd id="starting-preview">$1,000</dd></div></dl>
+          <button class="button primary launch" id="launch" type="submit" disabled>Deal in</button>
           <p id="setup-error" class="status-error" role="alert" hidden></p>
         </form>
         <figure class="room-poster" id="room-poster">
@@ -145,6 +152,7 @@
             <progress id="goal-progress" max="100" value="10" aria-label="Progress toward the bankroll target"></progress>
           </div>
           <dl class="settings-list" id="session-stats"></dl>
+          <button type="button" class="button secondary launch" id="open-hand-stats" aria-haspopup="dialog">View hand stats</button>
         </section>
         <details class="panel hand-guide" id="hand-guide" data-animated-disclosure>
           <summary><span class="guide-icon" aria-hidden="true">♣</span><span><strong>Hand combinations</strong><small>Rankings and your available hands</small></span></summary>
@@ -162,10 +170,6 @@
             </div>
           </div>
         </details>
-        <section class="panel coach-panel" id="coach" hidden>
-          <div class="panel-heading"><span class="panel-icon" aria-hidden="true">◆</span><div><h2>Decision review</h2><p id="coach-model">Engine estimate</p></div></div>
-          <div id="coach-body"><p>Your next decision will appear here.</p></div>
-        </section>
         <details class="panel hand-log" id="hand-log" hidden>
           <summary>Hand history</summary>
           <ol id="log-items"></ol>
@@ -178,6 +182,28 @@
     </div>
     <p class="sr-only" id="finish-announcement" role="status"></p>
   </main>
+  <dialog id="stats-dialog" class="settings-dialog stats-dialog" aria-labelledby="stats-heading">
+    <div class="settings-head">
+      <div><p class="kicker">RIVERLINE</p><h2 id="stats-heading">Table stats</h2></div>
+      <button type="button" id="close-stats" class="button close-settings" aria-label="Close stats">×</button>
+    </div>
+    <nav class="settings-tabs stats-tabs" aria-label="Stats views">
+      <button type="button" data-stats-tab="hand" aria-pressed="true">Hand</button>
+      <button type="button" data-stats-tab="session" aria-pressed="false">Session</button>
+      <button type="button" data-stats-tab="logs" aria-pressed="false">Saved logs</button>
+    </nav>
+    <div id="stats-body" class="stats-body"></div>
+    <input type="file" id="import-log" accept=".json,application/json" hidden>
+    <p id="stats-message" class="stats-message" role="status"></p>
+  </dialog>
+  <dialog id="restart-dialog" class="settings-dialog restart-dialog" aria-labelledby="restart-heading">
+    <div class="settings-head"><h2 id="restart-heading">Start a new session?</h2></div>
+    <p>Your current session will be saved in Stats as an early exit. You can review or replay it later.</p>
+    <div class="dialog-actions">
+      <button type="button" id="keep-session" class="button secondary" autofocus>Keep playing</button>
+      <button type="button" id="confirm-restart" class="button primary">Save &amp; start new</button>
+    </div>
+  </dialog>
   <dialog id="settings-dialog" class="settings-dialog" aria-labelledby="settings-heading">
     <div class="settings-head">
       <h2 id="settings-heading">Settings</h2>
@@ -189,7 +215,7 @@
     </div>
     <section role="tabpanel" id="preferences-panel" aria-labelledby="preferences-tab">
       <label class="setting-option"><span><strong>Background music</strong><small>A quiet lounge loop during play.</small></span><input type="checkbox" role="switch" data-preference="music"></label>
-      <label class="setting-option"><span><strong>Sound effects</strong><small>Buttons, cards, bets, chip payouts, and coach corrections.</small></span><input type="checkbox" role="switch" data-preference="sound"></label>
+      <label class="setting-option"><span><strong>Sound effects</strong><small>Buttons, cards, bets, chip payouts, and session results.</small></span><input type="checkbox" role="switch" data-preference="sound"></label>
       <label class="setting-option"><span><strong>Show chip stacks</strong><small>Display denomination piles for balances, bets, and the collected pot.</small></span><input type="checkbox" role="switch" data-preference="chips"></label>
       <label class="setting-option"><span><strong>Highlight my hand</strong><small>Bright edges mark the cards that form your hand. An underline marks a kicker.</small></span><input type="checkbox" role="switch" data-preference="highlight"></label>
     </section>
