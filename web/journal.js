@@ -40,7 +40,7 @@ export function replayHand(log, index, step = log.hands[index].moves.length) {
 }
 
 export function canReviewHoleCards(session, log, index, step) {
-  return Boolean(session && (session.status !== 'playing' || log?.outcome && step === log.hands[index].moves.length));
+  return Boolean(session && (session.hand.result || log?.outcome && step === log.hands[index].moves.length));
 }
 
 function dealtCards(session) {

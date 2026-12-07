@@ -4,7 +4,7 @@ import { animateDisclosure } from './disclosure.js';
 import { HAND_GUIDE, chipBreakdown, normalizeSettings, playerCombination, tableMoney, winningCombinations } from './presentation.js';
 import { HERO, STREETS, actionKey, applyAction, createSession, informationSet, legalActions, nextHand, potSize, tableView } from './engine.js';
 
-import { canReviewHoleCards, finishJournal, handNumber, pushHand, replayHand, retainLog, saveReview, startJournal } from './journal.js';
+import { canReviewHoleCards, finishJournal, handNumber, pushHand, recordedHoleCards, replayHand, retainLog, saveReview, startJournal } from './journal.js';
 import { readJournalStore, writeJournalStore } from './journal-store.js';
 import { createStatsPanel } from './stats-ui.js';
 
@@ -416,6 +416,7 @@ function playTableMove(action) {
   applyAction(session, action);
   const record = journal.hands.at(-1);
   record.moves.push(action);
+  if (session.hand.result) record.holeCards = recordedHoleCards(journal, journal.hands.length - 1, session);
   if (actor === HERO) record.pending = record.moves.length;
   tableAudio.play(action.type === 'raise' || action.type === 'call' ? 'chips' : action.type);
   if (session.hand.street !== oldStreet) {

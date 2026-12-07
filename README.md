@@ -12,7 +12,7 @@ Riverline is a virtual-chip poker table for two to six players. It runs as an of
 
 ## Play and review
 
-Choose one to five NPC opponents and a goal of $10,000 or higher. Your opening stack is exactly 10% of the target. Opponents buy in for 45–160 big blinds and may leave, join, or bust between hands. The run ends after the hand that reaches the target or empties your stack. When the run ends, the last table reveals every seat’s hole cards, including folded hands. **New session** is available during play and saves the old run as an early exit.
+Choose one to five NPC opponents and a goal of $10,000 or higher. Your opening stack is exactly 10% of the target. Opponents buy in for 45–160 big blinds and may leave, join, or bust between hands. The run ends after the hand that reaches the target or empties your stack. After each hand, the table reveals every seat’s hole cards, including folded hands, before the next deal. **New session** is available during play and saves the old run as an early exit.
 
 Open **Stats** during play to see each hand’s action history, chip result, and solver estimates for decisions already taken. Session totals include a bankroll chart, VPIP, preflop raise rate, aggression factor, showdown rates, and the decisions with the largest estimated EV loss. Riverline applies the move you select.
 
