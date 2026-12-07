@@ -17,7 +17,7 @@ const dollar = cents => (cents % 100 === 0 ? MONEY : CENTS).format(cents / 100);
 const signed = cents => (cents < 0 ? '−' : cents > 0 ? '+' : '') + dollar(Math.abs(cents));
 const bbValue = value => (value >= 0 ? '+' : '−') + Math.abs(value).toFixed(2) + ' bb';
 const escape = value => String(value).replace(/[&<>"]/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[char]);
-const tableSlots = ['hero', 'lower-left', 'upper-left', 'upper-center', 'upper-right', 'lower-right'];
+const locations = [[50, 90], [12, 63], [19, 25], [50, 15], [81, 25], [88, 63]];
 const colors = ['#365447', '#555242', '#4d5251', '#36585a', '#504335', '#4e5141'];
 
 let session = null;
@@ -237,10 +237,12 @@ function renderBoard(view, combo, winners) {
 }
 
 function seatMarkup(player, index, slot, view, combo, winningHand, revealAll) {
-  const placement = ' data-slot="' + slot + '" style="--seat-area:' + slot + ';--avatar:' + colors[index] + '"';
+  const location = locations[slot];
+  const [x, y] = location;
+  const style = ' data-slot="' + slot + '" style="--x:' + x + '%;--y:' + y + '%;--avatar:' + colors[index] + '"';
   if (!player) {
     return index === HERO
-      ? '<div class="seat empty-seat hero"' + placement + '><div class="seat-body"><span class="seat-name">Your seat</span></div></div>'
+      ? '<div class="seat empty-seat"' + style + '><div class="seat-body"><span class="seat-name">Your seat</span></div></div>'
       : '';
   }
   const facing = view.actor === index;
@@ -255,18 +257,18 @@ function seatMarkup(player, index, slot, view, combo, winningHand, revealAll) {
   const label = paid ? '+' + dollar(paid) + (winningHand ? ' · ' + winningHand.name : '') : revealAll && player.folded ? 'Folded' : view.result ? view.result.names[index] :
     allIn ? player.latest?.type === 'call' ? 'All-in call' : 'All-in' : player.latest ? publicMove(player.latest) : null;
   const bank = preferences.chips ? chipsMarkup(player.stack, player.name + ' available stack', true) : '';
-  const wager = player.wager ? '<div class="table-wager">' +
+  const action = label ? '<span class="seat-action" title="' + escape(label) + '">' + escape(label) + '</span>' : '';
+  const wager = player.wager ? '<div class="table-wager" data-slot="' + slot + '">' +
     (preferences.chips ? chipsMarkup(player.wager, player.name + ' wager') : '') +
-    '<strong aria-label="' + escape(player.name + ' wager ' + dollar(player.wager)) + '">' + dollar(player.wager) +
-    '</strong></div>' : '';
-  const cards = shown ? '<div class="hole">' + shown.map(card => {
-    const mark = preferences.highlight && highlightOf(card, index === HERO ? combo : winningHand);
-    return cardMarkup(card, 'back', null, mark && index !== HERO ? 'opponent-' + mark : mark);
-  }).join('') + '</div>' : '<span class="avatar" aria-hidden="true">' + escape(player.name[0]) + '</span>';
-  return '<div class="' + classes + '"' + placement + '><div class="seat-cards">' + cards +
-    '</div><div class="seat-body"><div class="seat-identity"><span class="seat-name" title="' + escape(player.name) + '">' +
-    escape(player.name) + '</span>' + role + '</div><span class="seat-stack">' + dollar(player.stack) + '</span>' +
-    bank + (label ? '<span class="seat-action">' + escape(label) + '</span>' : '') + '</div>' + wager + '</div>';
+    '<strong aria-label="' + escape(player.name + ' wager ' + dollar(player.wager)) + '">' + dollar(player.wager) + '</strong></div>' : '';
+  return '<div class="' + classes + '"' + style + '><div class="seat-body">' +
+    (shown ? '<div class="hole">' + shown.map(card => {
+      const mark = preferences.highlight && highlightOf(card, index === HERO ? combo : winningHand);
+      return cardMarkup(card, 'back', null, mark && index !== HERO ? 'opponent-' + mark : mark);
+    }).join('') +
+      '</div>' : '<span class="avatar" aria-hidden="true">' + escape(player.name[0]) + '</span>') +
+    '<span class="seat-name">' + escape(player.name) + '</span><span class="seat-stack">' + dollar(player.stack) + '</span>' +
+    bank + role + '</div>' + (action || wager ? '<div class="seat-meta">' + action + wager + '</div>' : '') + '</div>';
 }
 
 function resultText(view) {
@@ -334,9 +336,9 @@ function renderTable() {
   const order = view?.seats.filter(Boolean).map(player => player.seat) ?? [];
   const mapped = order.length === 2 ? [0, 3] : order.length === 3 ? [0, 2, 4] :
     order.length === 4 ? [0, 1, 3, 5] : order.length === 5 ? [0, 1, 2, 4, 5] : [0, 1, 2, 3, 4, 5];
-  for (const [slot, area] of tableSlots.entries()) {
+  for (const [slot] of locations.entries()) {
     const seat = view ? order[mapped.indexOf(slot)] : slot;
-    const markup = seat === undefined ? '' : seatMarkup(logical[seat], seat, area, view, combo, winners.get(seat), revealAll);
+    const markup = seat === undefined ? '' : seatMarkup(logical[seat], seat, slot, view, combo, winners.get(seat), revealAll);
     const previous = seatMarkupBySlot.get(slot);
     if (previous?.markup === markup) continue;
     if (markup === '') {
@@ -354,7 +356,6 @@ function renderTable() {
     const oldWager = previous?.node.querySelector('.table-wager');
     const newWager = node.querySelector('.table-wager');
     if (oldWager && newWager && oldWager.innerHTML === newWager.innerHTML) newWager.replaceWith(oldWager);
-    else if (newWager) newWager.classList.add('wager-arrive');
     if (previous) previous.node.replaceWith(node);
     else $('seats').append(node);
     seatMarkupBySlot.set(slot, { markup, node });
