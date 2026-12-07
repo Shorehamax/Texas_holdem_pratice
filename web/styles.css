@@ -221,6 +221,7 @@ h1 em { color: #eedbbb; font-weight: 400; }
 .table-wager .denomination { width: 12px; }
 .table-wager .chip-tray { animation: wager-slide .40s var(--ease) both; }
 .table-wager strong { color: #f5dfb8; background: #14251ce8; border: 1px solid #b69d6c8c; border-radius: 5px; padding: 1px 5px; font-size: .72rem; white-space: nowrap; }
+.wager-action { display: none; }
 
 .table-footer { min-height: 39px; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .table-note { flex: 1; display: grid; place-items: center; min-width: 0; color: var(--muted); font-size: .88rem; text-align: center; }
@@ -393,18 +394,50 @@ summary:hover { color: var(--gold-light); }
   .room-tools .backend { padding: 3px 5px; font-size: .66rem; }
   .room-tools .button { min-height: 44px; padding: 4px 8px; font-size: .69rem; white-space: nowrap; }
   .kicker { font-size: .61rem; letter-spacing: .10em; }
-  .table-layout { --opponent-card: clamp(21px, 5.4cqw, 28px); --hero-space: 151px; block-size: clamp(542px, 106vw, 575px); }
+  .table-layout { block-size: clamp(318px, 83vw, 380px); }
   .table-box { padding: 10px 7px 8px; }
   .table-meta { font-size: .58rem; letter-spacing: .08em; }
-  .felt { inset-inline: 2.4%; }
-  .community { width: 64%; }
+  .felt { inset: 10.5% 2.4% 12.5%; }
+  .community { top: calc(26.5% + 2px); width: 64%; }
+  .board { gap: 5px; }
+  .card { outline-offset: 0; }
+  .hole { gap: 4px; }
+  .hero .hole { gap: 5px; }
   .street-name { font-size: .66rem; }
-  .pot { min-height: 26px; padding: 3px 6px; gap: 4px; font-size: .74rem; }
+  .pot { min-height: 26px; max-inline-size: min(100%, 56cqw); padding: 3px 6px; gap: 4px; font-size: .74rem; }
+  .pot:has(.long-amount) { max-inline-size: 46cqw; }
+  #pot-label { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; }
   .pot strong { font-size: .85rem; }
   .seat-body { padding-inline: 6px; }
+  .seat-body:has(.seat-stack.long-amount) { padding-block: 5px 4px; }
+  .seat-stack.long-amount { font-size: .62rem; letter-spacing: -.025em; white-space: nowrap; }
   .seat-action { font-size: .60rem; }
   .seat-role { right: -5px; }
-  .seat:is([data-slot="1"], [data-slot="5"]) { top: 67%; }
+  .seat {
+    --opponent-card: clamp(21px, 5.4cqw, 28px);
+    --board-card: clamp(30px, 9.2cqw, 42px);
+    left: clamp(38px, var(--x), calc(100% - 38px));
+    max-width: max(69px, 25%);
+  }
+  .seat[data-slot="0"] { top: calc(90% - 27px); }
+  .seat[data-slot="3"] { top: calc(15% - 25px); }
+  .seat:is([data-slot="2"], [data-slot="4"]) { top: calc(25% - 35px); }
+  .seat:is([data-slot="1"], [data-slot="5"]) { top: calc(63% - 25px); }
+  .seat[data-slot="5"] .seat-role { right: -2px; }
+
+  /* Keep the reference oval and use the margins around the board for seat badges. */
+  .seat:is([data-slot="2"], [data-slot="4"]) .seat-meta {
+    inline-size: calc((100cqw - 5 * var(--board-card) - 20px) / 2 - 5px);
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .seat[data-slot="2"] .seat-meta { left: calc(50% - 19cqw + 2px); justify-items: end; }
+  .seat[data-slot="4"] .seat-meta { right: calc(50% - 19cqw + 2px); justify-items: start; }
+  .seat:is([data-slot="2"], [data-slot="4"]) .seat-meta:has(.table-wager) { top: calc(100% + 1px); }
+  .seat[data-slot="3"] .seat-meta { top: -17px; left: calc(100% + 8px); inline-size: clamp(36px, 12cqw, 56px); grid-template-columns: minmax(0, 1fr); justify-items: start; }
+  .seat[data-slot="3"] .seat-action, .seat.opponent-winner .seat-action { padding-inline: 3px; }
+  .seat:is([data-slot="2"], [data-slot="3"], [data-slot="4"]) .seat-meta > * { max-inline-size: 100%; }
+  .seat[data-slot="0"] .seat-meta { inset-inline: 0; inline-size: auto; }
+  .seat[data-slot="0"] .table-wager { position: absolute; inset-inline-start: calc(100% + 7px); inset-block-end: 3px; }
   .table-footer { min-height: 36px; gap: 6px; }
   .current-hand { gap: 5px; padding: 4px 6px 4px 4px; }
   .hand-icon { width: 21px; height: 21px; }
@@ -429,19 +462,32 @@ summary:hover { color: var(--gold-light); }
   .hand-guide > summary, .your-combinations > summary { min-height: 44px; }
   .side-column { grid-template-columns: 1fr; }
   .room-poster { display: none; }
-  .table-wager { gap: 1px; }
-  .table-wager .chip-tray { gap: 2px; }
+  .seat-meta:has(.table-wager) .seat-action { display: none; }
+  .table-wager { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 1px 3px; }
+  .table-wager .chip-tray { gap: 1px 2px; min-height: 0; padding-top: 0; }
   :is(.table-wager, .collected-pile) .denomination { width: 9px; height: calc(6px + (var(--layers) - 1) * 1px); }
   :is(.table-wager, .collected-pile) .chip-disc { height: 6px; box-shadow: 0 calc((var(--layers) - 1) * 1px) 0 var(--chip-edge); }
   :is(.table-wager, .collected-pile) .chip-disc::before { inset: 0 2px; }
   :is(.table-wager, .collected-pile) .chip-count { display: none; }
-  .chip-tray.miniature { max-width: min(68px, 100%); }
+  .seat:is([data-slot="2"], [data-slot="3"], [data-slot="4"]) .table-wager .denomination { width: 7px; }
+  .seat[data-slot="3"] .seat-meta:has(.table-wager) { translate: 0 -4px; }
+  .chip-tray.miniature { max-width: min(68px, 100%); gap: 1px; }
   .table-wager strong, .collected-pile { font-size: .63rem; }
-  .table-wager strong { padding: 1px 3px; }
-  .collected-pile { max-width: 100%; }
+  .table-wager strong { display: flex; gap: 3px; max-inline-size: 100%; overflow: hidden; padding: 1px 3px; }
+  .wager-action { display: inline; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; }
+  .collected-pile { max-width: 100%; margin-block-start: -5px; }
+  .collected-pile .chip-tray { min-height: 0; padding-top: 0; }
 }
 @media (max-width: 380px) {
   .collected-pile { max-width: 39cqw; }
+  .seat[data-slot="3"] .seat-meta { top: -25px; left: auto; right: calc(100% + 5px); justify-items: end; }
+  .seat[data-slot="1"] .seat-role { right: auto; left: -3px; }
+  .seat[data-slot="1"] .hole { translate: -4px 0; }
+  .seat[data-slot="5"] .hole { translate: 4px 0; }
+}
+@media (max-width: 350px) {
+  .seat:is([data-slot="2"], [data-slot="4"]) { top: calc(25% - 41px); }
+  .seat[data-slot="3"] .seat-meta { top: -37px; right: calc(100% - 7px); }
 }
 @media (hover: none) {
   .button:hover:not(:disabled) { transform: none; box-shadow: none; }

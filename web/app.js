@@ -258,16 +258,22 @@ function seatMarkup(player, index, slot, view, combo, winningHand, revealAll) {
     allIn ? player.latest?.type === 'call' ? 'All-in call' : 'All-in' : player.latest ? publicMove(player.latest) : null;
   const bank = preferences.chips ? chipsMarkup(player.stack, player.name + ' available stack', true) : '';
   const action = label ? '<span class="seat-action" title="' + escape(label) + '">' + escape(label) + '</span>' : '';
+  const wagerAction = allIn ? 'All-in' : player.latest?.type === 'raise' ? (player.latest.faced ? 'Raise' : 'Bet') :
+    player.latest?.type === 'call' ? 'Call' : player.folded ? 'Fold' : '';
   const wager = player.wager ? '<div class="table-wager" data-slot="' + slot + '">' +
     (preferences.chips ? chipsMarkup(player.wager, player.name + ' wager') : '') +
-    '<strong aria-label="' + escape(player.name + ' wager ' + dollar(player.wager)) + '">' + dollar(player.wager) + '</strong></div>' : '';
+    '<strong title="' + escape(label ?? dollar(player.wager)) + '" aria-label="' +
+    escape(player.name + (wagerAction ? ' · ' + wagerAction : ' wager') + ' ' + dollar(player.wager)) + '">' +
+    (wagerAction ? '<span class="wager-action">' + wagerAction + '</span>' : '') +
+    '<span>' + dollar(player.wager) + '</span></strong></div>' : '';
   const cards = shown ? '<div class="hole">' + shown.map(card => {
     const mark = preferences.highlight && highlightOf(card, index === HERO ? combo : winningHand);
     return cardMarkup(card, 'back', null, mark && index !== HERO ? 'opponent-' + mark : mark);
   }).join('') + '</div>' : '';
   const avatar = shown ? '' : '<span class="avatar" aria-hidden="true">' + escape(player.name[0]) + '</span>';
+  const stack = dollar(player.stack);
   return '<div class="' + classes + '"' + style + '>' + cards + '<div class="seat-body">' + avatar +
-    '<span class="seat-name">' + escape(player.name) + '</span><span class="seat-stack">' + dollar(player.stack) + '</span>' +
+    '<span class="seat-name">' + escape(player.name) + '</span><span class="seat-stack' + (stack.length > 10 ? ' long-amount' : '') + '">' + stack + '</span>' +
     bank + role + '</div>' + (action || wager ? '<div class="seat-meta">' + action + wager + '</div>' : '') + '</div>';
 }
 
@@ -322,7 +328,9 @@ function resultText(view) {
 
 function renderTableMoney(money) {
   $('pot-label').textContent = money?.awarded ? 'Awarded' : 'Total pot';
-  $('pot-value').textContent = dollar(money?.total ?? 0);
+  const value = dollar(money?.total ?? 0);
+  $('pot-value').textContent = value;
+  $('pot-value').classList.toggle('long-amount', value.length > 10);
   const newPotKey = (session?.handNumber ?? '') + ':' + (money?.total ?? 0) + ':' + money?.awarded;
   if (newPotKey !== potKey) {
     $('pot').classList.remove('pulse');
