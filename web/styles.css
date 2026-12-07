@@ -267,6 +267,8 @@ input[type="range"] { width: 100%; accent-color: var(--gold); }
 .field-label { display: block; margin: 12px 0 5px; font-weight: 650; font-size: .88rem; }
 .money-input { display: flex; align-items: center; width: 100%; padding-inline: 9px; border: 1px solid #5e5846; border-radius: 6px; background: #111510; color: var(--muted); }
 .money-input input { min-width: 0; width: 100%; min-height: 42px; padding: 4px 5px; color: var(--text); background: transparent; border: 0; font-size: 1rem; font-weight: 650; }
+.rake-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.rake-note { margin: 7px 0 12px; color: var(--muted); font-size: .77rem; }
 select { width: 100%; min-height: 43px; padding: 0 28px 0 10px; appearance: none; border: 1px solid #5e5846; border-radius: 6px; background: linear-gradient(45deg, transparent 50%, #d9c6a5 50%) calc(100% - 15px) center / 5px 5px no-repeat, linear-gradient(135deg, #d9c6a5 50%, transparent 50%) calc(100% - 10px) center / 5px 5px no-repeat, #111510; color: var(--text); font-size: .92rem; }
 .starting { margin-bottom: 12px; }
 .status-error { color: #f3aa96 !important; margin-top: 8px; }

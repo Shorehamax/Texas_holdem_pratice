@@ -1,4 +1,4 @@
-import { applyAction, HERO, MAX_SEATS, nextHand, potSize } from './engine.js';
+import { applyAction, CASH_BIG_BLIND, CASH_SMALL_BLIND, CASH_STACK, HERO, MAX_SEATS, nextHand, potSize, rakeAmount, validRake } from './engine.js';
 
 export const LOG_LIMIT = 10;
 export const LOG_FORMAT = 'riverline-session-v1';
@@ -100,7 +100,7 @@ export function handStats(session, record, step = record.moves.length) {
     calls: moves.filter(move => move.type === 'call').length,
     checks: moves.filter(move => move.type === 'check').length,
     folds: moves.filter(move => move.type === 'fold').length,
-    street: hand.street, pot: potSize(hand.contributions), reviews, actions: hand.history,
+    street: hand.street, pot: potSize(hand.contributions), rake: hand.result?.rake ?? 0, reviews, actions: hand.history,
     evLoss: reviews.reduce((sum, review) => sum + review.loss, 0)
   };
 }
@@ -123,7 +123,7 @@ export function sessionStats(log, index = log.hands.length - 1, current, step) {
   })));
   return {
     hand: latest, hands: hands.length, dealt: completed.length, start: hands[0].start,
-    stack: latest.stack, net: count('net'), bb: latest.bb, wins: completed.filter(hand => hand.paid > 0).length,
+    stack: latest.stack, net: count('net'), bb: latest.bb, rake: sum('rake'), wins: completed.filter(hand => hand.paid > 0).length,
     pastStacks: [hands[0].start, ...completed.map(hand => hand.stack)],
     vpip: count('vpip'), pfr: count('pfr'), flop: count('flop'), showdown: count('showdown'),
     showdownWins: completed.filter(hand => hand.showdown && hand.paid > 0).length,
@@ -145,8 +145,12 @@ const amount = value => isInt(value, 0);
 const nullableAmount = value => value === null || amount(value);
 
 function validOrigin(session) {
-  if (!session || session.mode !== 'simulation' || !['playing', 'won', 'busted'].includes(session.status) ||
-      !isInt(session.seed, 0, 0xffffffff) || !isInt(session.target, 1_000_000, 10_000_000_000) ||
+  if (!session) return false;
+  const cash = session.mode === 'cash';
+  const validRules = cash ? session.target === undefined && session.status !== 'won' && validRake(session.rake) &&
+    session.bb === CASH_BIG_BLIND && session.sb === CASH_SMALL_BLIND && session.startingStack === CASH_STACK :
+    session.mode === 'simulation' && isInt(session.target, 1_000_000, 10_000_000_000) && session.rake === undefined;
+  if (!validRules || !['playing', 'won', 'busted'].includes(session.status) || !isInt(session.seed, 0, 0xffffffff) ||
       !isInt(session.bb, 1) || !isInt(session.sb, 1, session.bb) ||
       !isInt(session.startingStack, 1) || !isInt(session.handNumber, 1) ||
       !isInt(session.maxOpponents, 1, MAX_SEATS - 1) || !isInt(session.nextIdentity, 0) ||
@@ -175,6 +179,8 @@ function validOrigin(session) {
     result && h.actor === null && typeof result.showdown === 'boolean' && slots(result.payouts, amount) &&
     Array.isArray(result.revealed) && result.revealed.every(seat => h.seats.includes(seat)) &&
     slots(result.names, name => name === null || boundedText(name, 40)) &&
+    (!cash || result.rake === rakeAmount(potSize(h.contributions), h.street, session.rake) &&
+      potSize(result.payouts) + result.rake === potSize(h.contributions)) &&
     (result.refund === null || result.refund && seatId(result.refund.seat) && amount(result.refund.amount));
 }
 

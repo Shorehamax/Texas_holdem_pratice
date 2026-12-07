@@ -1,4 +1,4 @@
-import { legalActions, potLayers, potSize, returnUncalled, searchPosition, searchStep } from './engine.js';
+import { legalActions, potLayers, potSize, rakeAmount, returnUncalled, searchPosition, searchStep } from './engine.js';
 import { randomStream } from './cards.js';
 import { MonteCarloCfr, samplePolicy } from './cfr.js';
 import { betSizes, hasPosition, sizingContext } from './sizing.js';
@@ -17,7 +17,8 @@ function terminalUtility(position, startingStacks) {
   const amounts = [...hand.contributions];
   const refund = returnUncalled(amounts);
   if (refund) amounts[refund.seat] -= refund.amount;
-  const layers = potLayers(amounts, live).map(({ size, eligible }) => ({
+  const rake = rakeAmount(potSize(amounts), hand.street, position.rake);
+  const layers = potLayers(amounts, live, rake).map(({ size, eligible }) => ({
     size, eligible: eligible.sort((a, b) => (a - button + 5) % 6 - (b - button + 5) % 6)
   }));
   const balance = position.players.map(({ stack }, seat) =>
@@ -151,8 +152,10 @@ export function resolvePoker(info, options, train, evaluate, validation, random,
   }
   const decisionValues = means.map((mean, index) => volatile[index] ? mean - 1.28 * pairedError(index, reference) : mean);
   const best = decisionValues.indexOf(Math.max(...decisionValues));
+  const fold = options.findIndex(action => action.type === 'fold');
   const probabilities = learned.map((probability, index) => {
     if (index === best) return probability;
+    if (fold >= 0 && index !== fold && means[index] - means[fold] + 1.96 * pairedError(index, fold) < -.15) return 0;
     const delta = decisionValues[best] - decisionValues[index];
     const tolerance = volatile[index] ? .25 : .25 + 1.64 * pairedError(best, index);
     return probability * Math.exp(-Math.max(0, delta - tolerance) / Math.max(.15, tolerance));

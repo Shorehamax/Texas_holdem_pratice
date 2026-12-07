@@ -152,6 +152,7 @@ export function createStatsPanel({ getContext, startReplay, changeArchives, doll
       '</p><h3>Hand ' + handNumber(log, index) + '</h3></div>' + selection(log, selectedHand ?? (isLive || inReplay ? null : index), isLive ? 'Current hand' : inReplay ? 'Replay position' : '') + '</div>' +
       '<dl class="stat-grid">' + metric('Net result', hand.settled ? signed(hand.net) : '—', hand.settled ? 'After settlement' : 'Betting in progress') +
       metric('Table pot', dollar(hand.pot)) + metric('Your stack', dollar(state.players[0].stack)) +
+      (state.rake && hand.settled ? metric('Casino rake', dollar(hand.rake)) : '') +
       metric('Estimated EV missed', (hand.evLoss / hand.bb).toFixed(2) + ' bb', hand.reviews.length + ' reviewed actions') +
       '</dl>' + holeCardReview(log, index, state, step) + '<div class="stats-review"><h4>Decision review</h4>' + reviewHtml + '</div><details class="review-row stats-actions-log">' +
       '<summary><strong>Action history</strong><span>' + hand.actions.length + ' moves</span></summary>' +
@@ -169,10 +170,12 @@ export function createStatsPanel({ getContext, startReplay, changeArchives, doll
       metric('Aggression factor', stats.calls ? (stats.raises / stats.calls).toFixed(2) : stats.raises ? '∞' : '—', stats.raises + ' bets or raises · ' + stats.calls + ' calls') +
       metric('Showdown rate', percentage(stats.showdown, stats.flop), 'Among hands where you saw the flop') +
       metric('Showdowns won', percentage(stats.showdownWins, stats.showdown), 'Includes split pots') +
-      metric('Estimated EV missed', gap, stats.reviews + ' reviewed actions');
+      metric('Estimated EV missed', gap, stats.reviews + ' reviewed actions') +
+      (log.origin.rake ? metric('Table rake', dollar(stats.rake), 'Across completed hands') : '');
     return '<section class="stats-section"><div class="stats-section-head"><div><p class="kicker">' +
       (recorded ? outcome(log) : 'Bankroll') + '</p><h3>' + dollar(stats.stack) + '</h3></div>' +
-      '<span class="stats-muted">Target ' + dollar(log.origin.target) + '</span></div><div class="bankroll-chart">' +
+      '<span class="stats-muted">' + (log.origin.target ? 'Target ' + dollar(log.origin.target) :
+        dollar(log.origin.sb) + ' / ' + dollar(log.origin.bb) + ' cash game') + '</span></div><div class="bankroll-chart">' +
       '<span class="kicker">BANKROLL BY HAND</span><canvas id="stats-chart" role="img" aria-label="Bankroll from ' +
       dollar(stats.pastStacks[0]) + ' to ' + dollar(stats.pastStacks.at(-1)) + ' after ' + stats.dealt +
       ' completed hands"></canvas></div><dl class="stat-grid session-metrics">' + metricHtml + '</dl>' +

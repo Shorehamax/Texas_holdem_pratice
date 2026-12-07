@@ -118,7 +118,8 @@ if (process.argv.includes('--reduced-only')) process.exit(0);
 
 function fixture(seats, street, sample) {
   const seed = seats * 10000 + street * 1000 + sample;
-  const game = createSession({ mode: 'simulation', target: 1_000_000, opponents: seats - 1, seed });
+  const rules = process.argv.includes('--legacy') ? { target: 1_000_000 } : {};
+  const game = createSession({ ...rules, opponents: seats - 1, seed });
   if (street && sample % 2) applyAction(game, { type: 'raise', to: 3 * game.bb });
   while (game.hand.street < street) applyAction(game, { type: legalActions(game).toCall ? 'call' : 'check' });
   if (sample % 3 === 1) {
@@ -132,16 +133,18 @@ function fixture(seats, street, sample) {
 }
 
 const results = [];
-for (const seats of [2, 6]) {
+for (const seats of [2, 3, 4, 5, 6]) {
   for (let street = 0; street < 4; street++) {
     const gaps = [];
     const prior = [];
     const timings = [];
+    let holdoutDealsPerSpot;
     for (let sample = 0; sample < 12; sample++) {
       const info = fixture(seats, street, sample);
       const start = performance.now();
       const answer = await analyze(info, null, null, { audit: true });
       timings.push(performance.now() - start);
+      holdoutDealsPerSpot = answer.audit.holdoutHands;
       gaps.push(answer.audit.deviationBb);
       prior.push(answer.audit.priorDeviationBb);
       assert.ok(answer.rows.every(row => Number.isFinite(row.ev)));
@@ -149,7 +152,7 @@ for (const seats of [2, 6]) {
     }
     timings.sort((a, b) => a - b);
     const estimate = mean(gaps);
-    results.push({ seats, street, spots: gaps.length, holdoutDealsPerSpot: 384, deviationBb: estimate,
+    results.push({ seats, street, spots: gaps.length, holdoutDealsPerSpot, deviationBb: estimate,
       spotStandardErrorBb: Math.sqrt(gaps.reduce((sum, gap) => sum + (gap - estimate) ** 2, 0) / ((gaps.length - 1) * gaps.length)),
       priorDeviationBb: mean(prior), medianMs: timings[6], maxMs: timings.at(-1) });
   }

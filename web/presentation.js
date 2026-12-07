@@ -29,7 +29,7 @@ export function tableMoney(hand) {
   const total = potSize(hand.contributions);
   const wagers = hand.result ? hand.wagers.map(() => 0) : [...hand.wagers];
   return {
-    total,
+    total: total - (hand.result?.rake ?? 0),
     wagers,
     collected: hand.result ? 0 : total - potSize(wagers),
     awarded: Boolean(hand.result)

@@ -5,37 +5,65 @@ export const HERO = 0;
 export const MAX_SEATS = 6;
 export const MIN_TARGET = 1_000_000;
 export const MAX_TARGET = 10_000_000_000;
+export const CASH_STACK = 100_000;
+export const CASH_SMALL_BLIND = 500;
+export const CASH_BIG_BLIND = 1_000;
+export const DEFAULT_RAKE = Object.freeze({ basisPoints: 500, cap: 500 });
 const NAMES = ['Mira', 'Rowan', 'Jules', 'Vale', 'Sloane', 'Inez', 'Dorian', 'Sasha', 'Remy', 'Lane', 'Noor', 'Tess', 'Rafi', 'Quinn', 'Elias', 'Arden', 'Ari', 'River', 'Lena', 'Ren', 'Nico', 'Mika'];
 const integer = (random, min, max) => min + Math.floor(random() * (max - min + 1));
 
-export function createSession({ target, opponents, seed }) {
+export function validRake(rake) {
+  return Boolean(rake && Number.isSafeInteger(rake.basisPoints) && rake.basisPoints >= 0 &&
+    rake.basisPoints <= 10_000 && Number.isSafeInteger(rake.cap) && rake.cap >= 0);
+}
+
+export function createSession({ target, opponents, seed, rake = DEFAULT_RAKE }) {
   const random = randomStream(seed);
-  if (!Number.isSafeInteger(target) || target % 10 || target < MIN_TARGET || target > MAX_TARGET) {
+  const legacy = target !== undefined;
+  if (legacy && (!Number.isSafeInteger(target) || target % 10 || target < MIN_TARGET || target > MAX_TARGET)) {
     throw new Error('Enter a target from $10,000 to $100,000,000 in whole dollars.');
   }
+  if (!legacy && !validRake(rake)) throw new Error('Enter a rake rate from 0 to 100% and a nonnegative cap.');
   if (!Number.isInteger(opponents) || opponents < 1 || opponents > 5) {
     throw new Error('Choose one to five opponents.');
   }
   const maxOpponents = opponents;
-  const bb = Math.max(1000, Math.round(target / 1000));
-  const startingStack = target / 10;
+  const bb = legacy ? Math.max(CASH_BIG_BLIND, Math.round(target / 1000)) : CASH_BIG_BLIND;
+  const startingStack = legacy ? target / 10 : CASH_STACK;
   const session = {
-    mode: 'simulation', target, maxOpponents, bb, sb: Math.floor(bb / 2), startingStack,
+    ...(legacy ? { mode: 'simulation', target } : { mode: 'cash', rake: { ...rake } }),
+    maxOpponents, bb, sb: legacy ? Math.floor(bb / 2) : CASH_SMALL_BLIND, startingStack,
     seed: seed >>> 0, handNumber: 0, button: integer(random, 0, maxOpponents),
     players: Array(MAX_SEATS).fill(null), hand: null, nextIdentity: 0, status: 'playing',
     stats: { peak: startingStack }, joins: [], leaves: []
   };
   session.players[HERO] = { id: -1, name: 'You', stack: startingStack };
-  for (let seat = 1; seat <= maxOpponents; seat++) addNpc(session, seat, random);
+  const buyIn = legacy ? null : cashBuyIn(session);
+  for (let seat = 1; seat <= maxOpponents; seat++) addNpc(session, seat, random, buyIn);
   dealHand(session);
   return session;
 }
 
-function addNpc(session, seat, random) {
+function cashBuyIn(session) {
+  const stacks = session.players.filter(Boolean).map(player => player.stack);
+  const average = potSize(stacks) / stacks.length;
+  return { average, ceiling: Math.max(...stacks) };
+}
+
+function addNpc(session, seat, random, buyIn) {
   const id = session.nextIdentity++;
   const offset = session.seed % NAMES.length;
   const name = NAMES[(offset + id) % NAMES.length] + (id >= NAMES.length ? ' ' + (1 + Math.floor(id / NAMES.length)) : '');
-  const stack = session.bb * integer(random, 45, 160);
+  let stack;
+  if (buyIn) {
+    const { average, ceiling } = buyIn;
+    const variation = random() < .045 ? .65 : .28;
+    const low = Math.max(1, Math.round(average * (1 - variation)));
+    const high = Math.min(ceiling, Math.round(average * (1 + variation)));
+    stack = Math.round((integer(random, low, high) + integer(random, low, high)) / 2);
+  } else {
+    stack = session.bb * integer(random, 45, 160);
+  }
   session.players[seat] = { id, name, stack };
   session.joins.push(name);
 }
@@ -110,10 +138,11 @@ export function nextHand(session) {
     }
   }
   let remaining = session.players.filter(Boolean).length - 1;
+  const buyIn = session.mode === 'cash' ? cashBuyIn(session) : null;
   for (let seat = 1; seat <= session.maxOpponents; seat++) {
     if (session.players[seat]) continue;
     if (!remaining || random() < .68) {
-      addNpc(session, seat, random);
+      addNpc(session, seat, random, buyIn);
       remaining++;
     }
   }
@@ -201,7 +230,8 @@ function advance(session, after, searching = false) {
       hand.actor = actors[0];
       return;
     }
-    if (!searching) while (hand.street < 3) reveal(hand);
+    if (searching) hand.street = 3;
+    else while (hand.street < 3) reveal(hand);
     return finishBetting(session, searching);
   }
   if (hand.pending.length) {
@@ -229,6 +259,13 @@ function reveal(hand) {
 
 export const potSize = contributions => contributions.reduce((sum, amount) => sum + amount, 0);
 
+export function rakeAmount(gross, street, rake) {
+  if (!rake || street === 0) return 0;
+  const full = Math.floor(gross / 10_000) * rake.basisPoints;
+  const remainder = Math.floor((gross % 10_000) * rake.basisPoints / 10_000);
+  return Math.min(rake.cap, full + remainder);
+}
+
 export function returnUncalled(contributions) {
   const sorted = contributions.map((amount, seat) => ({ amount, seat })).sort((a, b) => b.amount - a.amount);
   const amount = sorted[0].amount - sorted[1].amount;
@@ -236,25 +273,31 @@ export function returnUncalled(contributions) {
   return { seat: sorted[0].seat, amount };
 }
 
-export function potLayers(contributions, activeSeats) {
+export function potLayers(contributions, activeSeats, rake = 0) {
   const layers = [];
   const levels = [...new Set(contributions.filter(Boolean))].sort((a, b) => a - b);
   let previous = 0;
+  const gross = rake ? potSize(contributions) : 0;
+  let total = 0;
+  let taken = 0;
   for (const level of levels) {
     const participants = contributions.map((amount, seat) => amount >= level ? seat : null).filter(seat => seat !== null);
     const eligible = participants.filter(seat => activeSeats.includes(seat));
     const size = (level - previous) * participants.length;
     previous = level;
     if (!eligible.length) throw new Error('Pot has no eligible player.');
-    layers.push({ size, eligible });
+    total += size;
+    const nextTaken = rake ? (total === gross ? rake : Math.floor(rake * (total / gross))) : 0;
+    layers.push({ size: size - (nextTaken - taken), eligible });
+    taken = nextTaken;
   }
   return layers;
 }
 
-export function awardPots(contributions, activeSeats, ranks, button) {
+export function awardPots(contributions, activeSeats, ranks, button, rake = 0) {
   const payouts = contributions.map(() => 0);
   const pots = [];
-  for (const { size, eligible } of potLayers(contributions, activeSeats)) {
+  for (const { size, eligible } of potLayers(contributions, activeSeats, rake)) {
     const best = Math.max(...eligible.map(seat => ranks[seat]));
     const winners = eligible.filter(seat => ranks[seat] === best);
     winners.sort((a, b) => ((a - button + MAX_SEATS - 1) % MAX_SEATS) - ((b - button + MAX_SEATS - 1) % MAX_SEATS));
@@ -278,11 +321,13 @@ function settle(session) {
     session.players[refund.seat].stack += refund.amount;
     hand.contributions[refund.seat] -= refund.amount;
   }
-  const { payouts, pots } = awardPots(hand.contributions, left, ranks, session.button);
+  const rake = rakeAmount(potSize(hand.contributions), hand.street, session.rake);
+  const { payouts, pots } = awardPots(hand.contributions, left, ranks, session.button, rake);
   for (const seat of hand.seats) session.players[seat].stack += payouts[seat];
   hand.actor = null;
   hand.pending = [];
   hand.result = { showdown, payouts, pots, refund, ranks, revealed: showdown ? left : [], names: ranks.map(rank => rank ? handName(rank) : null) };
+  if (session.rake) hand.result.rake = rake;
   const stack = session.players[HERO].stack;
   session.stats.peak = Math.max(session.stats.peak, stack);
   if (session.target && stack >= session.target) session.status = 'won';
@@ -297,6 +342,7 @@ export function informationSet(session, seat = session.hand.actor) {
     button: session.button, seats: [...hand.seats], rivals: active(session).filter(other => other !== seat).sort((a, b) => (a - seat + MAX_SEATS) % MAX_SEATS - (b - seat + MAX_SEATS) % MAX_SEATS),
     stacks: session.players.map(player => player?.stack ?? 0), wagers: [...hand.wagers],
     contributions: [...hand.contributions], legal: legalActions(session),
+    rake: session.rake ? { ...session.rake } : undefined,
     pending: [...hand.pending], lastFaced: [...hand.lastFaced],
     handNumber: session.handNumber, history: hand.history.map(record => ({ ...record }))
   };
@@ -316,7 +362,7 @@ export function tableView(session, { revealAll = false } = {}) {
 export function searchPosition(info) {
   const live = [info.seat, ...info.rivals];
   return {
-    bb: info.bb, button: info.button, players: info.stacks.map(stack => ({ stack })),
+    bb: info.bb, button: info.button, rake: info.rake, players: info.stacks.map(stack => ({ stack })),
     hand: {
       seats: info.seats, actor: info.seat, street: info.street, pending: info.pending,
       lastFaced: info.lastFaced, current: info.legal.current, increment: info.legal.increment,

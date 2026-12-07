@@ -12,13 +12,15 @@ Riverline is a virtual-chip poker table for two to six players. It runs as an of
 
 ## Play and review
 
-Choose one to five NPC opponents and a goal of $10,000 or higher. Your opening stack is exactly 10% of the target. Opponents buy in for 45–160 big blinds and may leave, join, or bust between hands. The run ends after the hand that reaches the target or empties your stack. After each hand, the table reveals every seat’s hole cards, including folded hands, before the next deal. **New session** is available during play and saves the old run as an early exit.
+Choose one to five NPC opponents at a $5/$10 cash table. You start with $1,000 in virtual chips and can play until you bust or select **End session**. Ending the session saves actions and hole cards through the current hand position. Opponents may leave, join, or bust between hands. New buy-ins vary around the remaining players’ average stack, with occasional wider variation and a ceiling set by the largest seated stack. The table reveals every seat’s hole cards after each settled hand.
+
+The default rake is 5%, capped at $5 per hand, with no rake taken when the hand ends before the flop. Set the rate and cap before you deal in. A zero rate or cap turns rake off. The casino fee is rounded down to whole cents and deducted from the matched pot after any uncalled bets are returned. On split or side pots, the fee is allocated proportionally across the pots. Stats show fee totals and payouts after rake.
 
 Open **Stats** during play to see each hand’s action history, chip result, and solver estimates for decisions already taken. Session totals include a bankroll chart, VPIP, preflop raise rate, aggression factor, showdown rates, and the decisions with the largest estimated EV loss. Riverline applies the move you select.
 
 **Saved logs** holds the most recent ten sessions on the current browser or desktop installation. New recordings and imports replace the oldest record when the library is full. Open a log to review it, export it as JSON, replay it, or delete it. **Open file** restores an exported report and all its recorded actions. **Delete all** clears the local library. Replays are watch-only, with autoplay and direct navigation by hand, betting street, or action. Each saved hand includes all players’ hole cards. Open the hand in Stats to see them, or watch through the last action of that hand in replay. Ending a replay returns to the live table.
 
-An existing bankroll run can resume from its last saved table position. Detailed replay and stats begin with actions recorded by this release.
+Existing sessions can resume from their saved position. Older goal-based sessions and exported logs still use their original rules in replay.
 
 Open **Hand combinations** during a session for the full ranking guide and each five-card hand available from your hole cards and the board. The live hand badge names your best combination. Gold highlights mark your hand, and lavender highlights mark an opponent’s winning hand at showdown. An underline identifies a kicker. Cards shared between you and an opponent who also wins use both colours.
 
@@ -57,16 +59,16 @@ Open the loopback URL printed by the command. Run `npm run build` to produce the
 The rules engine passes the strategy worker an information set containing the acting player’s cards, public board and betting history, and visible stacks. Opponents’ actual cards and the remaining deck are excluded. A seeded deck makes engine scenarios reproducible.
 
 - **All streets, two to six players.** External-sampling Monte Carlo counterfactual regret minimization (MCCFR) learns mixed strategies in a bounded betting tree using sampled private hands and runouts. The tree uses legal bets and raises, stack limits, and side-pot rules from the game engine. Early-street searches use later-street showdown values at the cutoff.
-- **Live decisions.** The solver trains on 768 sampled deals and estimates available actions on 384 separate deals conditioned on the acting player’s cards. Opponent ranges are inferred from public actions, with tighter, position-aware ranges for large preflop re-raises. Bet sizes, raises, and hand-strength buckets are intentionally limited so each decision can run locally.
+- **Live decisions.** The solver trains on 768 sampled deals and estimates available actions on 384 separate deals conditioned on the acting player’s cards, or 576 for a multiway turn. Opponent ranges are inferred from public actions. Deep preflop re-raises use tighter ranges, and short-stack all-ins use a separate range model. The action tree uses each seat’s current stack, side-pot eligibility and the session’s rake when it values outcomes.
 - **River hand strength.** With all five community cards known, the search buckets hands using exact tie-adjusted equity against every legal opposing hand. The range model also uses that strength when interpreting river bets. Action EVs still account for the sampled ranges and actual payouts.
-- **Bet sizing.** The root and future betting branches share a stack-aware sizing model. Preflop sizing accounts for position, limpers and previous raises. Postflop sizing uses the effective stack and pot, with an option to spread a large heads-up turn and river bet across both streets. The NPC policy uses paired estimates to discount high-variance overbets.
+- **Bet sizing.** The root and future betting branches share a stack-aware sizing model. Preflop sizing accounts for position, limpers and previous raises. Postflop sizing uses the effective stack and pot, with an option to spread a large heads-up turn and river bet across both streets. Paired estimates discount high-variance overbets and remove calls or raises that reliably lose value against folding within the sampled model.
 - **Decision review.** After a player acts, the same solver evaluates that decision and any custom bet size alongside the reference actions. The log stores the estimates and displays the recommended line with pot odds and equity.
 
 ### Solver benchmarks
 
-Run `npm run benchmark:solver` to reproduce the tests. NashConv sums the payoff each player could gain by switching to a best response while the rest keep their strategy fixed. The same learner reduced exact NashConv from 0.9167 to 0.0080 ante units in Kuhn poker and from 3.3319 to 0.000099 in a simplified six-seat, one-bet game.
+Run `npm run benchmark:solver` to test exact NashConv in two reduced games and sample alternative-action gains across the four betting streets and all supported table sizes. NashConv sums the payoff each player could gain by switching to a best response while the rest keep their strategy fixed.
 
-For Hold’em, the benchmark tested 96 spots across two- and six-player tables. At each spot it selected one alternate root action using the solver’s evaluation deals, then scored the alternate and the solver’s mix on 384 independent deals using the same modeled continuation. The table gives the alternate’s mean gain in big blinds, with one standard error across 12 spots per cell.
+The earlier Hold’em benchmark tested 96 spots across two- and six-player tables. At each spot it selected one alternate root action using the solver’s evaluation deals, then scored the alternate and the solver’s mix on 384 independent deals using the same modeled continuation. The historical table gives the alternate’s mean gain in big blinds, with one standard error across 12 spots per cell.
 
 | Table | Preflop | Flop | Turn | River |
 | --- | ---: | ---: | ---: | ---: |
@@ -77,11 +79,11 @@ The results measure deviation gains within these sampled spots and modeled conti
 
 ### Independent reference matches
 
-The [match report](docs/reference-benchmark.md) compares v1.3.1 and v1.3.2 against Fullhouse v17 at two through six seats. It also reports the Slumbot heads-up checks.
+The [v1.5.0 match report](docs/v1.5.0-benchmarks.md) compares the release against v1.4.7 and includes heads-up checks against Slumbot. The [earlier match report](docs/reference-benchmark.md) covers v1.3.1 and v1.3.2.
 
 ### NPC session regression
 
-Run `npm run benchmark:npc -- web/strategy.js 1201 12 16` for the seeded session test. It starts the same twelve simulation sessions, each with one or five NPCs and up to sixteen hands. The scripted player mixes passive decisions with small opens. A shove is a raise that commits the effective stack. An oversized shove adds more than 18 big blinds and more than 1.5 times the pot after calling.
+Run `npm run benchmark:npc -- web/strategy.js 1201 12 16` for seeded cash games at two to six seats, including rake, fold counts and chip conservation. Append `no-rake` for the same cash stakes without a fee, or `legacy` to reproduce the original goal-based setup with one or five NPCs. The scripted player mixes passive decisions with small opens. A shove is a raise that commits the effective stack. An oversized shove adds more than 18 big blinds and more than 1.5 times the pot after calling.
 
 | Measured over 187 hands per version | v1.3.0 | v1.3.1 |
 | --- | ---: | ---: |

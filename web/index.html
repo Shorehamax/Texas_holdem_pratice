@@ -41,7 +41,7 @@
     <div class="room-grid">
       <section class="play-column" aria-label="Poker table and decisions">
         <div class="table-box">
-          <div class="table-meta"><span id="hand-number">TABLE READY</span><span id="blinds">BLINDS ASSIGNED AT START</span></div>
+          <div class="table-meta"><span id="hand-number">TABLE READY</span><span id="blinds">$5 / $10 BLINDS</span></div>
           <div class="table-layout">
             <div class="felt" aria-hidden="true"></div>
             <div class="community">
@@ -68,7 +68,7 @@
               <div><span>Your hand</span><strong id="current-hand-name"></strong></div>
               <span id="current-hand-detail" class="current-hand-detail"></span>
             </div>
-            <div id="table-note" class="table-note" role="status">Set a bankroll target to take your seat.</div>
+            <div id="table-note" class="table-note" role="status">Choose your table settings to deal in.</div>
           </div>
         </div>
         <section class="panel replay-dock" id="replay-dock" aria-label="Replay controls" hidden>
@@ -123,12 +123,15 @@
         <form id="setup" class="panel setup">
           <div class="panel-heading">
             <span class="panel-icon" aria-hidden="true">♦</span>
-            <div><h2>New session</h2><p>No-Limit Hold’em · Virtual chips</p></div>
+            <div><h2>New session</h2><p>$5 / $10 cash game · Virtual chips</p></div>
           </div>
-          <label class="field-label" for="target">Target bankroll</label>
-          <div class="money-input"><span>$</span><input id="target" type="number" min="10000" max="100000000" step="1" value="10000" required></div>
           <label class="field-label" for="opponents">NPC seats</label>
           <select id="opponents"><option value="1">1 opponent · Heads-up</option><option value="2">2 opponents</option><option value="3" selected>3 opponents</option><option value="4">4 opponents</option><option value="5">5 opponents · Six-max</option></select>
+          <div class="rake-fields">
+            <div><label class="field-label" for="rake-rate">Rake rate</label><div class="money-input"><input id="rake-rate" type="number" min="0" max="100" step="0.01" value="5" inputmode="decimal" aria-describedby="rake-note" required><span>%</span></div></div>
+            <div><label class="field-label" for="rake-cap">Rake cap</label><div class="money-input"><span>$</span><input id="rake-cap" type="number" min="0" step="0.01" value="5" inputmode="decimal" aria-describedby="rake-note" required></div></div>
+          </div>
+          <p class="rake-note" id="rake-note">No rake before the flop. Set the rate to 0% to play rake-free.</p>
           <dl class="settings-list starting"><div><dt>Your opening stack</dt><dd id="starting-preview">$1,000</dd></div></dl>
           <button class="button primary launch" id="launch" type="submit" disabled>Deal in</button>
           <p id="setup-error" class="status-error" role="alert" hidden></p>
@@ -196,11 +199,11 @@
     <p id="stats-message" class="stats-message" role="status"></p>
   </dialog>
   <dialog id="restart-dialog" class="settings-dialog restart-dialog" aria-labelledby="restart-heading">
-    <div class="settings-head"><h2 id="restart-heading">Start a new session?</h2></div>
-    <p>Your current session will be saved in Stats as an early exit. You can review or replay it later.</p>
+    <div class="settings-head"><h2 id="restart-heading">End this session?</h2></div>
+    <p>Your hands and decisions so far will be saved in Stats. You can review or replay them later.</p>
     <div class="dialog-actions">
       <button type="button" id="keep-session" class="button secondary" autofocus>Keep playing</button>
-      <button type="button" id="confirm-restart" class="button primary">Save &amp; start new</button>
+      <button type="button" id="confirm-restart" class="button primary">Save &amp; end session</button>
     </div>
   </dialog>
   <dialog id="settings-dialog" class="settings-dialog" aria-labelledby="settings-heading">
@@ -230,6 +233,8 @@
         <p>The minimum opening bet is one big blind. A full raise increases the wager by at least the previous full bet or raise amount on that street. An all-in can be smaller. A short all-in generally leaves players who already acted with a call or fold until they face a full increase.</p>
         <h3>Showdown and side pots</h3>
         <p>If two or more players remain after the river, the strongest five-card hand wins. Identical hands split the pot. Suits have equal value. An all-in player can win only the pots they contributed to. Extra matched chips go to a side pot, and unmatched chips are returned.</p>
+        <h3>Cash game rake</h3>
+        <p>When a hand reaches the flop, the casino takes the configured percentage of the matched pot up to the cap. The fee is taken once per hand before any main and side pots are awarded.</p>
         <p class="rule-source"><a href="https://www.pokerstars.com/poker/games/texas-holdem/" target="_blank" rel="noopener noreferrer">Hold’em rule reference</a></p>
       </div>
     </section>

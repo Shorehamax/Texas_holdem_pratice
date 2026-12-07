@@ -111,6 +111,11 @@ function likelihood(strength, move, positions, seats, bb, raises, cards) {
   if (move.type === 'raise') {
     const price = Math.min(3, (move.paid - move.faced) / Math.max(1, move.pot + move.faced));
     const preflopPressure = Math.log2(Math.max(1, move.faced / bb));
+    const shortJam = move.street === 0 && raises < 2 && move.paid === move.stack && move.stack <= 20 * bb;
+    if (shortJam) {
+      const cutoff = Math.min(.90, .60 + .052 * raises + .009 * positions.facing + .004 * move.stack / bb);
+      return .012 + .93 * sigmoid((strength - cutoff) * 16);
+    }
     if (move.street === 0 && raises >= 2 && move.to >= 16 * bb && move.paid >= 8 * bb) {
       const high = Math.max(cards[0] % 13, cards[1] % 13);
       const low = Math.min(cards[0] % 13, cards[1] % 13);
@@ -178,8 +183,18 @@ function sampleRange(entries, used, random) {
     const entry = entries[low];
     if (!entry.cards.some(card => used.has(card))) return entry;
   }
-  const remaining = entries.filter(entry => !entry.cards.some(card => used.has(card)));
-  return remaining[Math.floor(random() * remaining.length)];
+  // Conditioning on blockers still needs the original range weights.
+  let eligibleWeight = 0;
+  let previous = 0;
+  let selected;
+  for (const entry of entries) {
+    const weight = entry.cumulative - previous;
+    previous = entry.cumulative;
+    if (!weight || entry.cards.some(card => used.has(card))) continue;
+    eligibleWeight += weight;
+    if (random() * eligibleWeight < weight) selected = entry;
+  }
+  return selected;
 }
 
 function boardTexture(board) {
@@ -273,7 +288,9 @@ export async function analyze(info, extra = null, nativeRank, settings = {}) {
     [seat, weightedRange(info, timelines[seat], positions[seat], publicCards, riverStrength)]));
   const random = randomStream(seed);
   const training = makeWorlds(info, random, seats, ranges, TRAINING_DEALS, false, riverStrength);
-  const evaluation = makeWorlds(info, randomStream(seed ^ 0x128ff29), seats, ranges, EVALUATION_DEALS, true, riverStrength);
+  const multiwayTurn = info.street === 2 && seats.length > 2;
+  const samples = multiwayTurn ? 576 : EVALUATION_DEALS;
+  const evaluation = makeWorlds(info, randomStream(seed ^ 0x128ff29), seats, ranges, samples, true, riverStrength);
   const validation = settings.audit
     ? makeWorlds(info, randomStream(seed ^ 0x33190af), seats, ranges, EVALUATION_DEALS, true, riverStrength)
     : [];

@@ -2,7 +2,7 @@ import { RANKS, SUITS } from './cards.js';
 import { TableAudio } from './audio.js';
 import { animateDisclosure } from './disclosure.js';
 import { HAND_GUIDE, chipBreakdown, normalizeSettings, playerCombination, tableMoney, winningCombinations } from './presentation.js';
-import { HERO, STREETS, actionKey, applyAction, createSession, informationSet, legalActions, nextHand, potSize, tableView } from './engine.js';
+import { CASH_BIG_BLIND, CASH_SMALL_BLIND, HERO, STREETS, actionKey, applyAction, createSession, informationSet, legalActions, nextHand, potSize, tableView } from './engine.js';
 
 import { canReviewHoleCards, finishJournal, handNumber, pushHand, recordedHoleCards, replayHand, retainLog, saveReview, startJournal } from './journal.js';
 import { readJournalStore, writeJournalStore } from './journal-store.js';
@@ -447,7 +447,7 @@ function renderTable() {
     seatMarkupBySlot.set(slot, { markup, node: previous?.node ?? next });
   }
   $('hand-number').textContent = session ? 'HAND ' + String(session.handNumber).padStart(2, '0') : 'TABLE READY';
-  $('blinds').textContent = session ? dollar(session.sb) + ' / ' + dollar(session.bb) + ' BLINDS' : 'BLINDS ASSIGNED AT START';
+  $('blinds').textContent = dollar(session?.sb ?? CASH_SMALL_BLIND) + ' / ' + dollar(session?.bb ?? CASH_BIG_BLIND) + ' BLINDS';
   $('street-name').textContent = view ? view.result ? view.result.showdown ? 'Showdown' : 'Hand complete' : STREETS[view.street] : 'Waiting for a session';
   renderBoard(view, boardCombo, winners, handKey);
   renderTableMoney(money);
@@ -461,7 +461,7 @@ function renderTable() {
     [...session.leaves.map(item => item.name + (item.busted ? ' busted' : ' left')), ...session.joins.map(name => name + ' joined')].join(' · ')
   );
   const status = error || (view?.result ? resultText(view) : roster) ||
-    (!view ? 'Set a bankroll target to take your seat.' : view.actor === HERO ? (replay ? 'Your recorded turn.' : 'Action is on you.') : view.seats[view.actor]?.name + (replay ? ' to act.' : ' is thinking…'));
+    (!view ? 'Choose your table settings to deal in.' : view.actor === HERO ? (replay ? 'Your recorded turn.' : 'Action is on you.') : view.seats[view.actor]?.name + (replay ? ' to act.' : ' is thinking…'));
   if ($('table-note').textContent !== status) $('table-note').textContent = status;
 }
 
@@ -553,6 +553,11 @@ function renderSidebar() {
   }
   const options = [['Opponents', String(session.players.filter(Boolean).length - 1)],
     ['Starting stack', dollar(session.startingStack)], ['Peak stack', dollar(session.stats.peak)]];
+  if (session.rake) {
+    const { basisPoints, cap } = session.rake;
+    options.push(['Rake', basisPoints && cap ? (basisPoints / 100) + '% · ' + dollar(cap) + ' cap' : 'Off']);
+    if (session.hand.result?.rake) options.push(['Last hand rake', dollar(session.hand.result.rake)]);
+  }
   $('session-stats').innerHTML = options.map(([label, value]) => '<div><dt>' + label + '</dt><dd>' + value + '</dd></div>').join('');
   $('log-items').innerHTML = session.hand.history.length
     ? session.hand.history.map(move => '<li>' + STREETS[move.street] + ' · ' + escape(move.name) + ' · ' + escape(publicMove(move)) + '</li>').join('')
@@ -564,6 +569,7 @@ function render() {
   $('room-title-tail').textContent = replay ? 'replay' : 'simulation';
   $('backend').textContent = replay ? 'Read only' : runtime === 'CUDA' ? 'CUDA equity' : runtime === 'Native CPU' ? 'Native CPU' : 'CPU strategy';
   $('new-session').hidden = !session || Boolean(replay);
+  $('new-session').textContent = session?.status === 'playing' ? 'End session' : 'New session';
   renderTable();
   renderActions();
   renderSidebar();
@@ -675,7 +681,7 @@ function reset() {
   $('setup-error').hidden = true;
   persist({ active: null, logs: archives });
   render();
-  $('target').focus({ preventScroll: true });
+  $('opponents').focus({ preventScroll: true });
   $('setup').scrollIntoView({ block: 'nearest' });
 }
 
@@ -818,7 +824,8 @@ $('setup').addEventListener('submit', event => {
   event.preventDefault();
   try {
     const seed = crypto.getRandomValues(new Uint32Array(1))[0];
-    session = createSession({ target: Math.round($('target').valueAsNumber * 100), opponents: Number($('opponents').value), seed });
+    const rake = { basisPoints: Math.round($('rake-rate').valueAsNumber * 100), cap: Math.round($('rake-cap').valueAsNumber * 100) };
+    session = createSession({ rake, opponents: Number($('opponents').value), seed });
     journal = startJournal(session, crypto.randomUUID());
     $('setup-error').hidden = true;
     tableAudio.play('deal', .09);
@@ -830,10 +837,6 @@ $('setup').addEventListener('submit', event => {
     $('setup-error').textContent = failure.message;
     $('setup-error').hidden = false;
   }
-});
-$('target').addEventListener('input', () => {
-  const target = $('target').valueAsNumber;
-  $('starting-preview').textContent = Number.isFinite(target) && target >= 10_000 ? dollar(target * 10) : '—';
 });
 $('fold').addEventListener('click', () => play({ type: 'fold' }));
 $('passive').addEventListener('click', () => {
