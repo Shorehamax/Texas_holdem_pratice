@@ -1,5 +1,5 @@
 import { DECK, randomStream, rankHand } from './cards.js';
-import { actionKey } from './engine.js';
+import { actionKey, MAX_SEATS } from './engine.js';
 import { betSizes, sizingContext } from './sizing.js';
 import { resolvePoker } from './resolve.js';
 
@@ -56,6 +56,49 @@ function boardStrength(hole, board) {
   return clamp(strength, .03, .998);
 }
 
+// Exact tie-adjusted showdown equity versus a uniformly dealt, legal hand.
+// This is a river bucket feature. The resolver still values actions against
+// ranges weighted by public betting history and applies side-pot rules.
+export function riverStrengths(board) {
+  const available = DECK.filter(card => !board.includes(card));
+  const entries = [];
+  for (const [index, first] of available.entries()) {
+    for (const second of available.slice(index + 1)) {
+      entries.push({ first, second, rank: rankHand([...board, first, second]) });
+    }
+  }
+  entries.sort((a, b) => a.rank - b.rank);
+  const lower = new Uint16Array(52);
+  const equal = new Uint16Array(52);
+  const equity = new Float64Array(52 * 52);
+  const opponents = (available.length - 2) * (available.length - 3) / 2;
+  for (let begin = 0; begin < entries.length;) {
+    let end = begin;
+    while (end < entries.length && entries[end].rank === entries[begin].rank) {
+      equal[entries[end].first]++;
+      equal[entries[end].second]++;
+      end++;
+    }
+    for (let index = begin; index < end; index++) {
+      const { first, second } = entries[index];
+      const wins = begin - lower[first] - lower[second];
+      const ties = end - begin - equal[first] - equal[second] + 1;
+      const result = (wins + ties / 2) / opponents;
+      equity[first * 52 + second] = result;
+      equity[second * 52 + first] = result;
+    }
+    for (let index = begin; index < end; index++) {
+      const { first, second } = entries[index];
+      lower[first]++;
+      lower[second]++;
+      equal[first] = 0;
+      equal[second] = 0;
+    }
+    begin = end;
+  }
+  return ([first, second]) => equity[first * 52 + second];
+}
+
 function publicSeed(info) {
   let hash = 2166136261;
   const integers = [info.handNumber, info.seat, ...info.board, ...info.stacks, ...info.contributions];
@@ -64,12 +107,23 @@ function publicSeed(info) {
   return hash >>> 0;
 }
 
-function likelihood(strength, move, position, seats, bb) {
+function likelihood(strength, move, positions, seats, bb, raises, cards) {
   if (move.type === 'raise') {
     const price = Math.min(3, (move.paid - move.faced) / Math.max(1, move.pot + move.faced));
     const preflopPressure = Math.log2(Math.max(1, move.faced / bb));
+    if (move.street === 0 && raises >= 2 && move.to >= 16 * bb && move.paid >= 8 * bb) {
+      const high = Math.max(cards[0] % 13, cards[1] % 13);
+      const low = Math.min(cards[0] % 13, cards[1] % 13);
+      const suited = Math.floor(cards[0] / 13) === Math.floor(cards[1] / 13);
+      const aceKing = high === 12 && low === 11;
+      const blockerBluff = suited && high === 12 && low >= 2 && low <= 3;
+      const valueStrength = aceKing ? (suited ? .95 : .926) : strength;
+      const cutoff = Math.min(.98, .855 + (raises - 2) * .034 + .00065 * move.to / bb + .006 * positions.facing);
+      const bluff = blockerBluff ? .045 / (raises - 1) : .0025;
+      return bluff + (.96 - bluff) * sigmoid((valueStrength - cutoff) * 35);
+    }
     const cutoff = move.street === 0
-      ? Math.min(.94, .49 + .024 * position + .03 * price + .072 * preflopPressure)
+      ? Math.min(.94, .49 + .024 * positions.fromButton + .03 * price + .072 * preflopPressure)
       : .54 + .10 * price + .025 * Math.max(0, seats - 2);
     const value = sigmoid((strength - cutoff) * 12);
     const bluff = move.street === 0 ? .05 / (1 + preflopPressure + price) : .16 / (1 + .65 * Math.max(0, seats - 2) + .65 * price);
@@ -82,9 +136,17 @@ function likelihood(strength, move, position, seats, bb) {
   return .94 - .44 * sigmoid((strength - .68) * 10);
 }
 
-function weightedRange(info, seat, excluded) {
-  const timeline = info.history.filter(move => move.seat === seat);
-  const position = info.seats.filter(other => (other - info.button + 6) % 6 > (seat - info.button + 6) % 6).length;
+function preflopPositions(info) {
+  const distance = seat => (seat - info.button + MAX_SEATS) % MAX_SEATS;
+  const ring = [...info.seats].sort((a, b) => distance(a) - distance(b));
+  const bettingOrder = ring.length === 2 ? ring : [...ring.slice(3), ...ring.slice(0, 3)];
+  return Object.fromEntries(ring.map((seat, index) => [seat, {
+    fromButton: ring.length - index - 1,
+    facing: bettingOrder.length - bettingOrder.indexOf(seat) - 1
+  }]));
+}
+
+function weightedRange(info, timeline, position, excluded, riverStrength) {
   const boardAt = [[], info.board.slice(0, 3), info.board.slice(0, 4), info.board];
   const entries = [];
   let cumulative = 0;
@@ -92,12 +154,13 @@ function weightedRange(info, seat, excluded) {
     if (excluded.has(cards[0]) || excluded.has(cards[1])) continue;
     let weight = 1;
     const strengths = [];
-    for (const move of timeline) {
-      strengths[move.street] ??= boardStrength(cards, boardAt[move.street]);
-      weight *= likelihood(strengths[move.street], move, position, info.seats.length, info.bb);
+    for (const { move, raises } of timeline) {
+      strengths[move.street] ??= move.street === 3 && riverStrength
+        ? riverStrength(cards) : boardStrength(cards, boardAt[move.street]);
+      weight *= likelihood(strengths[move.street], move, position, info.seats.length, info.bb, raises, cards);
     }
     cumulative += weight;
-    entries.push({ cards, strength: strengths[info.street] ?? boardStrength(cards, info.board), cumulative });
+    entries.push({ cards, cumulative });
   }
   return entries;
 }
@@ -129,7 +192,7 @@ function boardTexture(board) {
   return Number(paired) + 2 * Number(Math.max(...suits) >= 3) + 4 * Number(connected);
 }
 
-function makeWorlds(info, random, seats, ranges, count, pinActor) {
+function makeWorlds(info, random, seats, ranges, count, pinActor, riverStrength) {
   const worlds = [];
   const known = new Set(pinActor ? [...info.board, ...info.hole] : info.board);
   const toSample = pinActor ? info.rivals : seats;
@@ -154,7 +217,8 @@ function makeWorlds(info, random, seats, ranges, count, pinActor) {
     const strength = Array(4);
     const texture = Array(4);
     for (let street = info.street; street <= Math.min(3, info.street + 1); street++) {
-      strength[street] = hands.map(hand => hand ? boardStrength(hand, streets[street]) : 0);
+      const estimate = street === 3 && riverStrength ? riverStrength : hand => boardStrength(hand, streets[street]);
+      strength[street] = hands.map(hand => hand ? estimate(hand) : 0);
       texture[street] = boardTexture(streets[street]);
     }
     worlds.push({ hands, board, strength, texture, ranks: Array(6).fill(0) });
@@ -197,12 +261,21 @@ export async function analyze(info, extra = null, nativeRank, settings = {}) {
   const seed = publicSeed(info);
   const seats = [info.seat, ...info.rivals];
   const publicCards = new Set(info.board);
-  const ranges = Object.fromEntries(seats.map(seat => [seat, weightedRange(info, seat, publicCards)]));
+  const riverStrength = info.street === 3 ? riverStrengths(info.board) : null;
+  const positions = preflopPositions(info);
+  const timelines = info.stacks.map(() => []);
+  let raises = 0;
+  for (const move of info.history) {
+    timelines[move.seat].push({ move, raises });
+    if (move.street === 0 && move.type === 'raise') raises++;
+  }
+  const ranges = Object.fromEntries(seats.map(seat =>
+    [seat, weightedRange(info, timelines[seat], positions[seat], publicCards, riverStrength)]));
   const random = randomStream(seed);
-  const training = makeWorlds(info, random, seats, ranges, TRAINING_DEALS, false);
-  const evaluation = makeWorlds(info, randomStream(seed ^ 0x128ff29), seats, ranges, EVALUATION_DEALS, true);
+  const training = makeWorlds(info, random, seats, ranges, TRAINING_DEALS, false, riverStrength);
+  const evaluation = makeWorlds(info, randomStream(seed ^ 0x128ff29), seats, ranges, EVALUATION_DEALS, true, riverStrength);
   const validation = settings.audit
-    ? makeWorlds(info, randomStream(seed ^ 0x33190af), seats, ranges, EVALUATION_DEALS, true)
+    ? makeWorlds(info, randomStream(seed ^ 0x33190af), seats, ranges, EVALUATION_DEALS, true, riverStrength)
     : [];
   const backend = await rankWorlds(seats, [...training, ...evaluation, ...validation], nativeRank);
   const options = candidates(info, extra);

@@ -28,6 +28,7 @@ const seatMarkupBySlot = new Map();
 const wagersBySlot = new Map();
 let collectedKey = '';
 let guideKey = '';
+let finishTimer;
 let preferences = readPreferences();
 const tableAudio = new TableAudio(preferences);
 let potKey = '';
@@ -105,8 +106,8 @@ function actionText(action, info) {
 }
 
 function publicMove(move) {
-  if (move.type === 'raise') return (!move.stack ? 'All-in to ' : move.faced ? 'Raise to ' : 'Bet ') + dollar(move.to);
-  if (move.type === 'call') return (!move.stack ? 'All-in call ' : 'Call ') + dollar(move.paid);
+  if (move.type === 'raise') return (move.paid === move.stack ? 'All-in to ' : move.faced ? 'Raise to ' : 'Bet ') + dollar(move.to);
+  if (move.type === 'call') return (move.paid === move.stack ? 'All-in call ' : 'Call ') + dollar(move.paid);
   return move.type === 'check' ? 'Check' : 'Fold';
 }
 
@@ -349,7 +350,23 @@ function renderTable() {
   if ($('table-note').textContent !== status) $('table-note').textContent = status;
 }
 
+function showSessionFinish(status) {
+  const won = status === 'won';
+  const title = won ? 'Bankroll goal reached' : 'Out of chips';
+  const stack = dollar(session.players[HERO].stack);
+  const overlay = $('session-finish');
+  overlay.dataset.outcome = status;
+  $('finish-icon').textContent = won ? '♠' : '♦';
+  $('finish-title').textContent = title;
+  $('finish-stack').textContent = 'Final stack ' + stack;
+  $('finish-announcement').textContent = title + '. Final stack ' + stack + '.';
+  overlay.hidden = false;
+  finishTimer = setTimeout(() => { overlay.hidden = true; }, 1550);
+  tableAudio.play(won ? 'session-win' : 'session-loss', .16);
+}
+
 function playTableMove(action) {
+  const oldStatus = session.status;
   const oldStreet = session.hand.street;
   const money = tableMoney(session.hand);
   applyAction(session, action);
@@ -358,7 +375,8 @@ function playTableMove(action) {
     if (money.wagers.some(Boolean)) tableAudio.play('sweep', .12);
     tableAudio.play('deal', .24);
   }
-  if (session.hand.result) {
+  if (oldStatus !== session.status) showSessionFinish(session.status);
+  else if (session.hand.result) {
     tableAudio.play(session.hand.result.payouts[HERO] ? 'win' : 'sweep', .30);
   }
 }
@@ -531,6 +549,9 @@ async function play(action) {
 
 function reset(nextMode) {
   generation++;
+  clearTimeout(finishTimer);
+  $('session-finish').hidden = true;
+  $('finish-announcement').textContent = '';
   session = null;
   mode = nextMode;
   feedback = null;

@@ -6,7 +6,7 @@ import { DECK, handName, pack, randomStream, rankHand, shuffle } from '../web/ca
 import {
   applyAction, awardPots, createSession, informationSet, legalActions, nextHand, potSize, returnUncalled
 } from '../web/engine.js';
-import { analyze, candidates, grade } from '../web/strategy.js';
+import { analyze, candidates, grade, riverStrengths } from '../web/strategy.js';
 
 const total = game => game.players.reduce((sum, player) => sum + (player?.stack ?? 0), 0);
 const sim = (seed, opponents = 1, target = 1_000_000) => createSession({ mode: 'simulation', target, opponents, seed });
@@ -185,4 +185,58 @@ test('a deep shove can still be called with aces and folded with a weak hand', a
   const weak = await analyze({ ...info, hole: [0, 18] });
   assert.equal(aces.mix.type, 'call');
   assert.equal(weak.mix.type, 'fold');
+});
+
+
+test('river buckets respect blockers, ties and the actual cards on the board', () => {
+  assert.equal(riverStrengths([8, 9, 10, 11, 12])([13, 26]), .5);
+  const board = [8, 9, 10, 11, 13];
+  const equity = riverStrengths(board);
+  assert.equal(equity([12, 26]), 1);
+  const hole = [15, 27];
+  const remaining = DECK.filter(card => !board.includes(card) && !hole.includes(card));
+  const own = rankHand([...board, ...hole]);
+  let wins = 0;
+  let count = 0;
+  for (const [index, a] of remaining.entries()) {
+    for (const b of remaining.slice(index + 1)) {
+      const rank = rankHand([...board, a, b]);
+      wins += own > rank ? 1 : own === rank ? .5 : 0;
+      count++;
+    }
+  }
+  assert.equal(equity(hole), wins / count);
+  assert.equal(equity(hole.toReversed()), equity(hole));
+});
+
+test('settling a hand ends a bankroll run at the goal or at an empty stack', () => {
+  for (const winner of [0, 1]) {
+    const game = sim(23);
+    game.hand.hole[winner] = [12, 25];
+    game.hand.hole[1 - winner] = [0, 15];
+    const board = [4, 21, 27, 45, 49];
+    game.hand.deck = [board[4], 41, board[3], 40, board[2], board[1], board[0], 39];
+    for (let seat = 0; seat < 2; seat++) game.players[seat].stack = game.bb * 20 - game.hand.wagers[seat];
+    game.target = game.bb * 40;
+    applyAction(game, { type: 'raise', to: legalActions(game).maxTo });
+    assert.equal(game.status, 'playing');
+    applyAction(game, { type: 'call' });
+    assert.equal(game.status, winner === 0 ? 'won' : 'busted');
+    assert.equal(nextHand(game), false);
+  }
+});
+
+test('ace-four suited gives up against a deep four-bet in the six-max match fixture', async () => {
+  const game = sim(61004, 5);
+  for (const seat of game.hand.seats) game.players[seat].stack = 100 * game.bb - game.hand.wagers[seat];
+  const moves = [
+    { type: 'raise', to: 3500 }, ...Array.from({ length: 4 }, () => ({ type: 'fold' })),
+    { type: 'raise', to: 12775 }, { type: 'raise', to: 38840 }
+  ];
+  for (const move of moves) applyAction(game, move);
+  const info = informationSet(game);
+  assert.deepEqual(info.hole, [28, 38]);
+  const analysis = await analyze(info);
+  assert.equal(analysis.mix.type, 'fold');
+  assert.ok(analysis.rows.find(row => row.action.type === 'fold').frequency > .95);
 });

@@ -175,6 +175,12 @@ export class TableAudio {
         [67, 72, 76, 79].forEach((note, i) => this.tone(out, at + i * .072, .37, Hz(note), .09, 'triangle'));
         this.brush(out, at + .18, .21, 3600, .052);
         break;
+      case 'session-win':
+        [57, 64, 69, 73].forEach((note, i) => this.tone(out, at + i * .068, .48, Hz(note), .076, 'triangle'));
+        break;
+      case 'session-loss':
+        [55, 50].forEach((note, i) => this.tone(out, at + i * .11, .34, Hz(note), .068, 'triangle'));
+        break;
       case 'coach':
         this.tone(out, at, .09, 420, .051, 'sine', 570);
         this.tone(out, at + .083, .15, 680, .055, 'triangle');

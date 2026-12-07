@@ -1,7 +1,7 @@
 {
   "name": "riverline-holdem",
   "productName": "Riverline",
-  "version": "1.3.1",
+  "version": "1.3.2",
   "private": true,
   "description": "No-Limit Texas Hold’em practice and virtual bankroll simulation",
   "type": "module",
@@ -11,6 +11,7 @@
     "test": "node --test",
     "benchmark:solver": "node scripts/benchmark-solver.mjs",
     "benchmark:npc": "node scripts/benchmark-npc.mjs",
+    "benchmark:reference": "node scripts/benchmark-reference.mjs",
     "build": "node scripts/build.mjs",
     "build:native": "node scripts/native.mjs",
     "desktop": "electron .",

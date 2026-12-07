@@ -56,6 +56,13 @@
             </div>
             <div class="seats" id="seats"></div>
             <div class="wager-layer" id="wager-layer"></div>
+            <div class="session-finish" id="session-finish" aria-hidden="true" hidden>
+              <div class="session-finish-medal">
+                <span class="session-finish-icon" id="finish-icon"></span>
+                <strong id="finish-title"></strong>
+                <span id="finish-stack"></span>
+              </div>
+            </div>
           </div>
           <div class="table-footer">
             <div id="current-hand" class="current-hand" role="status" hidden>
@@ -166,6 +173,7 @@
         </div>
       </aside>
     </div>
+    <p class="sr-only" id="finish-announcement" role="status"></p>
   </main>
   <dialog id="settings-dialog" class="settings-dialog" aria-labelledby="settings-heading">
     <div class="settings-head">
