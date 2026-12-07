@@ -414,7 +414,7 @@ function renderCombination(combo, view) {
 }
 
 function renderTable() {
-  const revealAll = canReviewHoleCards(replay?.log, replay?.index, replay?.step);
+  const revealAll = replay ? canReviewHoleCards(session, replay.log, replay.index, replay.step) : false;
   const view = session ? tableView(session, { revealAll }) : null;
   const combo = view ? playerCombination(view.seats[HERO].cards, view.board) : null;
   const winners = winningCombinations(view);

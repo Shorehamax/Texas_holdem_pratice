@@ -39,9 +39,9 @@ export function replayHand(log, index, step = log.hands[index].moves.length) {
   return playFrom(frames[index], log.hands[index], step);
 }
 
-export function canReviewHoleCards(log, index, step) {
+export function canReviewHoleCards(session, log, index, step) {
   const record = log?.hands[index];
-  return Boolean(log?.outcome && record && step === record.moves.length);
+  return Boolean(session && record && step === record.moves.length && (session.hand.result || log.outcome));
 }
 
 function dealtCards(session) {
