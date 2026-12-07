@@ -38,6 +38,7 @@ let finishTimer;
 let preferences = readPreferences();
 const tableAudio = new TableAudio(preferences);
 let potKey = '';
+let chipMovement = null;
 let error = '';
 let requestId = 0;
 let worker = null;
@@ -151,18 +152,18 @@ function publicMove(move) {
   return move.type === 'check' ? 'Check' : 'Fold';
 }
 
-function chipsMarkup(amount, context, miniature = false) {
+function chipsMarkup(amount, context) {
   const piles = chipBreakdown(amount);
   if (!piles.length) return '';
   const description = piles.map(({ count, value }) => count + ' × ' + dollar(value)).join(', ');
   const label = context + ' ' + dollar(amount) + ' · ' + description;
-  return '<span class="chip-tray' + (miniature ? ' miniature' : '') + '" data-chip-cents="' + amount +
+  return '<span class="chip-tray" data-chip-cents="' + amount +
     '" role="img" aria-label="' + escape(label) + '" title="' + escape(label) + '">' +
     piles.map(pile => {
-      const height = Math.min(pile.count, miniature ? 3 : 5);
+      const height = Math.min(pile.count, 5);
       return '<span class="denomination chip-tone-' + pile.color + '" data-denomination="' + pile.value +
         '" data-count="' + pile.count + '" style="--layers:' + height + '" aria-hidden="true">' +
-        '<span class="chip-disc"></span>' + (pile.count > height && !miniature ? '<span class="chip-count">×' + pile.count + '</span>' : '') +
+        '<span class="chip-disc"></span>' + (pile.count > height ? '<span class="chip-count">×' + pile.count + '</span>' : '') +
         '</span>';
     }).join('') + '</span>';
 }
@@ -256,16 +257,16 @@ function seatMarkup(player, index, slot, view, combo, winningHand, revealAll) {
     '">' + (player.role === 'D/SB' ? 'D' : player.role) + '</span>' : '';
   const label = paid ? '+' + dollar(paid) + (winningHand ? ' · ' + winningHand.name : '') : revealAll && player.folded ? 'Folded' : view.result ? view.result.names[index] :
     allIn ? player.latest?.type === 'call' ? 'All-in call' : 'All-in' : player.latest ? publicMove(player.latest) : null;
-  const bank = preferences.chips ? chipsMarkup(player.stack, player.name + ' available stack', true) : '';
   const action = label ? '<span class="seat-action" title="' + escape(label) + '">' + escape(label) + '</span>' : '';
   const wagerAction = allIn ? 'All-in' : player.latest?.type === 'raise' ? (player.latest.faced ? 'Raise' : 'Bet') :
     player.latest?.type === 'call' ? 'Call' : player.folded ? 'Fold' : '';
+  const wagerAmount = dollar(player.wager);
   const wager = player.wager ? '<div class="table-wager" data-slot="' + slot + '">' +
     (preferences.chips ? chipsMarkup(player.wager, player.name + ' wager') : '') +
-    '<strong title="' + escape(label ?? dollar(player.wager)) + '" aria-label="' +
-    escape(player.name + (wagerAction ? ' · ' + wagerAction : ' wager') + ' ' + dollar(player.wager)) + '">' +
+    '<strong title="' + escape(label ?? wagerAmount) + '" aria-label="' +
+    escape(player.name + (wagerAction ? ' · ' + wagerAction : ' wager') + ' ' + wagerAmount) + '">' +
     (wagerAction ? '<span class="wager-action">' + wagerAction + '</span>' : '') +
-    '<span>' + dollar(player.wager) + '</span></strong></div>' : '';
+    '<span class="wager-amount">' + wagerAmount + '</span></strong></div>' : '';
   const cards = shown ? '<div class="hole">' + shown.map(card => {
     const mark = preferences.highlight && highlightOf(card, index === HERO ? combo : winningHand);
     return cardMarkup(card, 'back', null, mark && index !== HERO ? 'opponent-' + mark : mark);
@@ -274,7 +275,7 @@ function seatMarkup(player, index, slot, view, combo, winningHand, revealAll) {
   const stack = dollar(player.stack);
   return '<div class="' + classes + '"' + style + '>' + cards + '<div class="seat-body">' + avatar +
     '<span class="seat-name">' + escape(player.name) + '</span><span class="seat-stack' + (stack.length > 10 ? ' long-amount' : '') + '">' + stack + '</span>' +
-    bank + role + '</div>' + (action || wager ? '<div class="seat-meta">' + action + wager + '</div>' : '') + '</div>';
+    role + '</div>' + (action || wager ? '<div class="seat-meta">' + action + wager + '</div>' : '') + '</div>';
 }
 
 function syncSeatPart(parent, current, next, before = null) {
@@ -351,6 +352,47 @@ function renderTableMoney(money) {
   }
 }
 
+function animateWager(seat, paid) {
+  if (!preferences.chips || typeof seat?.animate !== 'function' || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const origin = seat.querySelector('.seat-stack');
+  const destination = seat.querySelector('.table-wager .chip-tray') ?? $('collected-pile').querySelector('.chip-tray') ?? $('pot');
+  const table = $('pot').closest('.table-layout');
+  const start = origin.getBoundingClientRect();
+  const end = destination.getBoundingClientRect();
+  const bounds = table.getBoundingClientRect();
+  const dx = end.left + end.width / 2 - start.left - start.width / 2;
+  const dy = end.top + end.height / 2 - start.top - start.height / 2;
+  const lift = Math.min(20, 6 + Math.hypot(dx, dy) * .12);
+
+  const [pile] = chipBreakdown(paid);
+  const flight = document.createElement('span');
+  flight.className = 'denomination wager-flight chip-tone-' + pile.color;
+  flight.setAttribute('aria-hidden', 'true');
+  flight.style.setProperty('--layers', Math.min(3, pile.count));
+  flight.style.left = start.left + start.width / 2 - bounds.left - 7 + 'px';
+  flight.style.top = start.top + start.height / 2 - bounds.top - 4 + 'px';
+  const disc = document.createElement('span');
+  disc.className = 'chip-disc';
+  flight.append(disc);
+  table.append(flight);
+
+  const position = (x, y, angle, scale) => 'translate(' + x + 'px, ' + y + 'px) rotate(' + angle + 'deg) scale(' + scale + ')';
+  const animation = flight.animate([
+    { transform: position(0, 0, 0, .76), opacity: .45 },
+    { offset: .52, transform: position(dx * .58, dy * .58 - lift, dx < 0 ? -13 : 13, 1), opacity: 1 },
+    { offset: .88, transform: position(dx, dy - 1, 0, 1.06), opacity: .95 },
+    { transform: position(dx, dy, 0, .95), opacity: 0 }
+  ], { duration: 440, easing: 'cubic-bezier(.22,.56,.34,1)', fill: 'both' });
+  animation.finished.then(() => {
+    const landed = flight.isConnected && destination.isConnected && destination.classList.contains('chip-tray');
+    flight.remove();
+    if (landed) destination.animate([
+      { transform: 'scale(1.08)' },
+      { transform: 'scale(1)' }
+    ], { duration: 170, easing: 'ease-out' });
+  }, () => flight.remove());
+}
+
 function renderCombination(combo, view) {
   $('current-hand').hidden = !combo;
   if (combo) {
@@ -409,6 +451,11 @@ function renderTable() {
   $('street-name').textContent = view ? view.result ? view.result.showdown ? 'Showdown' : 'Hand complete' : STREETS[view.street] : 'Waiting for a session';
   renderBoard(view, boardCombo, winners, handKey);
   renderTableMoney(money);
+  if (chipMovement) {
+    const { actor, paid } = chipMovement;
+    chipMovement = null;
+    animateWager(seatMarkupBySlot.get(mapped[order.indexOf(actor)])?.node, paid);
+  }
   renderCombination(combo, view);
   const roster = session?.handNumber > 1 && (
     [...session.leaves.map(item => item.name + (item.busted ? ' busted' : ' left')), ...session.joins.map(name => name + ' joined')].join(' · ')
@@ -439,6 +486,8 @@ function playTableMove(action) {
   const oldStreet = session.hand.street;
   const money = tableMoney(session.hand);
   applyAction(session, action);
+  const { paid } = session.hand.history.at(-1);
+  if (paid > 0) chipMovement = { actor, paid };
   const record = journal.hands.at(-1);
   record.moves.push(action);
   if (session.hand.result) record.holeCards = recordedHoleCards(journal, journal.hands.length - 1, session);
@@ -606,6 +655,8 @@ function stopWork() {
   for (const request of pending.values()) request.reject(new Error('The table changed.'));
   pending.clear();
   processing = false;
+  chipMovement = null;
+  document.querySelectorAll('.wager-flight').forEach(chips => chips.remove());
   clearTimeout(finishTimer);
   $('session-finish').hidden = true;
   $('finish-announcement').textContent = '';
