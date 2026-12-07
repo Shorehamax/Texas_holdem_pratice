@@ -45,7 +45,7 @@ The table header reports the ranking backend used by the last decision. CUDA run
 npm run dev
 ```
 
-Open the loopback URL printed by the command. Run `npm run build` to produce the deployable static app in `dist/`. ChatGPT Sites serves the web files. The browser’s web worker runs the solver locally and stores your progress in the browser. The hosted app can run on a phone while your PC is off. The Site can apply its own access controls.
+Open the loopback URL printed by the command. Run `npm run build` to produce the deployable static app in `dist/`. Hosted builds show the release under the Riverline wordmark and load their assets from a versioned path. ChatGPT Sites serves the web files. The browser’s web worker runs the solver locally and stores your progress in the browser. The hosted app can run on a phone while your PC is off. The Site can apply its own access controls.
 
 ## How the strategy works
 
