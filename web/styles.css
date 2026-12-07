@@ -158,6 +158,7 @@ h1 em { color: #eedbbb; font-weight: 400; }
 .seat.winner .seat-body { border-color: #f1cc80; box-shadow: 0 0 0 1px #e3bb7e70, 0 0 20px #e2b46a4e; animation: win .68s var(--ease); }
 .seat.opponent-winner .seat-body { border-color: var(--opponent); box-shadow: 0 0 0 1px #b7bbff70, 0 0 18px #b7bbff52; }
 .seat.folded { opacity: .60; }
+.seat.folded.cards-revealed { opacity: .88; }
 .seat.empty-seat .seat-body { border-color: #7476615c; border-style: dashed; background: #1520199a; box-shadow: none; }
 .avatar { position: absolute; top: -12px; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; border: 1px solid #8b8e76; color: #e8dec9; background: var(--avatar, #375345); font-size: .72rem; font-weight: 700; box-shadow: 0 2px 4px #0009; }
 .seat-body .avatar + .seat-name { margin-top: 5px; }
@@ -527,4 +528,18 @@ summary:hover { color: var(--gold-light); }
 }
 @media (prefers-reduced-motion: reduce) {
   .stats-dialog, .replay-dock, .delete-confirm { animation: none; }
+}
+
+.revealed-hands { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin: 0; padding: 0; list-style: none; }
+.revealed-seat { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; padding: 8px 9px; background: #20281d; border: 1px solid var(--line); border-radius: 7px; animation: seat-deal .26s var(--ease) both; }
+.revealed-seat strong, .revealed-seat small { display: block; overflow-wrap: anywhere; }
+.revealed-seat strong { color: var(--text); font-size: .88rem; }
+.revealed-seat small { margin-top: 2px; color: var(--muted); font-size: .74rem; }
+.revealed-seat small.stat-up { color: var(--mint); }
+.revealed-seat .mini-cards { gap: 3px; }
+.revealed-seat .card { width: 23px; height: 32px; }
+.revealed-seat .card b { font-size: .79rem; }
+.revealed-seat .card-pip { font-size: .87rem; }
+@media (max-width: 370px) {
+  .revealed-hands { grid-template-columns: 1fr; }
 }

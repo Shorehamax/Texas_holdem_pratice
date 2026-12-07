@@ -1,6 +1,6 @@
 import { STREETS } from './engine.js';
 import { animateDisclosure } from './disclosure.js';
-import { handNumber, importJournal, LOG_LIMIT, replayHand, retainLog, sessionStats } from './journal.js';
+import { canReviewHoleCards, exportJournal, handNumber, importJournal, LOG_LIMIT, recordedHoleCards, replayHand, retainLog, sessionStats } from './journal.js';
 
 const $ = id => document.getElementById(id);
 const date = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
@@ -63,7 +63,7 @@ function drawBankroll(canvas, values, dollar) {
   ctx.fillText(final, Math.max(left, right - ctx.measureText(final).width), 130);
 }
 
-export function createStatsPanel({ getContext, startReplay, changeArchives, dollar, signed, escape, publicMove }) {
+export function createStatsPanel({ getContext, startReplay, changeArchives, dollar, signed, escape, publicMove, cardMarkup }) {
   const dialog = $('stats-dialog');
   const body = $('stats-body');
   const message = $('stats-message');
@@ -121,6 +121,21 @@ export function createStatsPanel({ getContext, startReplay, changeArchives, doll
       rows + '</tbody></table></div></div></details>';
   }
 
+  function holeCardReview(log, index, state, step) {
+    if (!canReviewHoleCards(state, log, index, step)) return '';
+    const { hand } = state;
+    const rows = recordedHoleCards(log, index, state).map(({ seat, name, cards }) => {
+      const paid = hand.result?.payouts[seat] ?? 0;
+      const status = paid ? 'Won ' + dollar(paid) : hand.folded[seat] ? 'Folded' :
+        hand.result?.names[seat] ?? (hand.result ? 'Hand complete' : 'Session ended');
+      return '<li class="revealed-seat"><span><strong>' + escape(name) + '</strong><small' +
+        (paid ? ' class="stat-up"' : '') + '>' + escape(status) +
+        '</small></span><span class="mini-cards">' + cards.map(card => cardMarkup(card)).join('') + '</span></li>';
+    });
+    return '<section class="stats-review"><h4>All players’ hole cards</h4><ul class="revealed-hands">' +
+      rows.join('') + '</ul></section>';
+  }
+
   function handSection(log, index, state, step, stats, isLive, inReplay = false) {
     const hand = stats.hand;
     const record = log.hands[index];
@@ -138,7 +153,7 @@ export function createStatsPanel({ getContext, startReplay, changeArchives, doll
       '<dl class="stat-grid">' + metric('Net result', hand.settled ? signed(hand.net) : '—', hand.settled ? 'After settlement' : 'Betting in progress') +
       metric('Table pot', dollar(hand.pot)) + metric('Your stack', dollar(state.players[0].stack)) +
       metric('Estimated EV missed', (hand.evLoss / hand.bb).toFixed(2) + ' bb', hand.reviews.length + ' reviewed actions') +
-      '</dl><div class="stats-review"><h4>Decision review</h4>' + reviewHtml + '</div><details class="review-row stats-actions-log">' +
+      '</dl>' + holeCardReview(log, index, state, step) + '<div class="stats-review"><h4>Decision review</h4>' + reviewHtml + '</div><details class="review-row stats-actions-log">' +
       '<summary><strong>Action history</strong><span>' + hand.actions.length + ' moves</span></summary>' +
       '<div class="disclosure-content"><div class="review-detail">' + history + '</div></div></details></section>';
   }
@@ -271,7 +286,7 @@ export function createStatsPanel({ getContext, startReplay, changeArchives, doll
   }
 
   const exportLog = log => {
-    const href = URL.createObjectURL(new Blob([JSON.stringify(log)], { type: 'application/json' }));
+    const href = URL.createObjectURL(new Blob([exportJournal(log)], { type: 'application/json' }));
     const link = document.createElement('a');
     link.href = href;
     link.download = 'riverline-' + new Date(log.ended).toISOString().slice(0, 10) + '-' + log.id.slice(0, 8) + '.json';

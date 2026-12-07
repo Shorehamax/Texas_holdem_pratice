@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { applyAction, createSession, informationSet, legalActions, nextHand, tableView } from '../web/engine.js';
-import { handStats, importJournal, LOG_LIMIT, pushHand, replayHand, retainLog, saveReview, sessionStats, startJournal } from '../web/journal.js';
+import { canReviewHoleCards, exportJournal, finishJournal, handStats, importJournal, LOG_LIMIT, pushHand, replayHand, retainLog, saveReview, sessionStats, startJournal } from '../web/journal.js';
 
 function deal(seed = 456) {
   return createSession({ target: 1_000_000, opponents: 1, seed });
@@ -91,4 +91,33 @@ test('archive storage retains at most ten logs and refreshes an imported duplica
   assert.equal(retained[0].id, '4');
   assert.equal(retained[0].outcome, 'won');
   assert.equal(new Set(retained.map(log => log.id)).size, LOG_LIMIT);
+});
+
+
+test('folded holes remain hidden in live play and are recorded for every completed session hand', () => {
+  const game = createSession({ target: 1_000_000, opponents: 5, seed: 456 });
+  const log = startJournal(game, 'all-seats', 100);
+  while (!game.hand.result) apply(game, log, { type: 'fold' });
+  const step = log.hands[0].moves.length;
+  assert.equal(game.status, 'playing');
+  assert.equal(game.hand.result.showdown, false);
+  assert.equal(canReviewHoleCards(game, log, 0, step), false);
+  assert.equal(tableView(game).seats.slice(1).every(seat => seat.cards === null), true);
+  assert.equal(log.hands[0].holeCards, undefined);
+  assert.equal(nextHand(game), true);
+  pushHand(log, game);
+  finishJournal(log, 'ended', 200);
+  assert.equal(canReviewHoleCards(replayHand(log, 0, step - 1), log, 0, step - 1), false);
+  assert.equal(canReviewHoleCards(replayHand(log, 0, step), log, 0, step), true);
+  const faceUp = tableView(replayHand(log, 0), { revealAll: true });
+  assert.equal(faceUp.seats.filter(seat => seat.folded).length, 5);
+  assert.deepEqual(faceUp.seats.map(seat => seat.cards), log.hands[0].holeCards.map(seat => seat.cards));
+  assert.deepEqual(log.hands[1].holeCards.map(seat => seat.cards), game.hand.hole);
+  const old = structuredClone(log);
+  for (const hand of old.hands) delete hand.holeCards;
+  assert.deepEqual(importJournal(JSON.stringify(old)).hands, log.hands);
+  assert.deepEqual(importJournal(exportJournal(old)).hands, log.hands);
+  const tampered = JSON.parse(exportJournal(log));
+  tampered.hands[0].holeCards[0].cards.reverse();
+  assert.throws(() => importJournal(JSON.stringify(tampered)), /hole cards do not match/);
 });

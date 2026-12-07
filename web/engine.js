@@ -302,11 +302,11 @@ export function informationSet(session, seat = session.hand.actor) {
   };
 }
 
-export function tableView(session) {
+export function tableView(session, { revealAll = false } = {}) {
   const hand = session.hand;
   const seats = session.players.map((player, seat) => player ? {
     ...player, seat, folded: hand.folded[seat], wager: hand.result ? 0 : hand.wagers[seat], latest: hand.latest[seat],
-    cards: seat === HERO || hand.result?.revealed.includes(seat) ? [...hand.hole[seat]] : null,
+    cards: revealAll || seat === HERO || hand.result?.revealed.includes(seat) ? [...hand.hole[seat]] : null,
     role: seat === session.button ? seat === hand.small ? 'D/SB' : 'D' : seat === hand.small ? 'SB' : seat === hand.big ? 'BB' : null
   } : null);
   return { seats, pot: potSize(hand.contributions), board: [...hand.board], street: hand.street, actor: hand.actor, result: hand.result };

@@ -39,6 +39,32 @@ export function replayHand(log, index, step = log.hands[index].moves.length) {
   return playFrom(frames[index], log.hands[index], step);
 }
 
+export function canReviewHoleCards(session, log, index, step) {
+  return Boolean(session && (session.status !== 'playing' || log?.outcome && step === log.hands[index].moves.length));
+}
+
+function dealtCards(session) {
+  return session.hand.seats.map(seat => ({
+    seat, name: session.players[seat].name, cards: [...session.hand.hole[seat]]
+  }));
+}
+
+export function recordedHoleCards(log, index, session) {
+  return log.hands[index].holeCards ?? dealtCards(session ?? replayHand(log, index, 0));
+}
+
+export function finishJournal(log, outcome, ended = Date.now()) {
+  for (const [index, record] of log.hands.entries()) record.holeCards = recordedHoleCards(log, index);
+  log.outcome = outcome;
+  log.ended = ended;
+}
+
+export function exportJournal(log) {
+  return JSON.stringify({ ...log, hands: log.hands.map((hand, index) => ({
+    ...hand, holeCards: recordedHoleCards(log, index)
+  })) });
+}
+
 export function retainLog(logs, log) {
   const ordered = logs.filter(item => item.id !== log.id);
   // Keep the file just opened at the top, even if it was exported long ago.
@@ -185,6 +211,16 @@ export function importJournal(text) {
     if (!last.hand.deck.every(cardId) || last.hand.history.some(move => !validMove(move))) {
       throw new Error('The log contains an invalid replay.');
     }
+    const expected = dealtCards(last);
+    if (hand.holeCards !== undefined && (!Array.isArray(hand.holeCards) ||
+        hand.holeCards.length !== expected.length ||
+        expected.some((row, index) => {
+          const saved = hand.holeCards[index];
+          return !saved || saved.seat !== row.seat || saved.name !== row.name ||
+            !Array.isArray(saved.cards) || saved.cards.length !== 2 ||
+            row.cards.some((card, index) => card !== saved.cards[index]);
+        }))) throw new Error('The recorded hole cards do not match the replay.');
+    hand.holeCards = expected;
   }
   if (log.outcome !== 'ended' && last.status !== log.outcome) throw new Error('The replay does not match the recorded outcome.');
   return log;

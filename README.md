@@ -12,11 +12,11 @@ Riverline is a virtual-chip poker table for two to six players. It runs as an of
 
 ## Play and review
 
-Choose one to five NPC opponents and a goal of $10,000 or higher. Your opening stack is exactly 10% of the target. Opponents buy in for 45–160 big blinds and may leave, join, or bust between hands. The run ends after the hand that reaches the target or empties your stack. **New session** is available during play and saves the old run as an early exit.
+Choose one to five NPC opponents and a goal of $10,000 or higher. Your opening stack is exactly 10% of the target. Opponents buy in for 45–160 big blinds and may leave, join, or bust between hands. The run ends after the hand that reaches the target or empties your stack. When the run ends, the last table reveals every seat’s hole cards, including folded hands. **New session** is available during play and saves the old run as an early exit.
 
 Open **Stats** during play to see each hand’s action history, chip result, and solver estimates for decisions already taken. Session totals include a bankroll chart, VPIP, preflop raise rate, aggression factor, showdown rates, and the decisions with the largest estimated EV loss. Riverline applies the move you select.
 
-**Saved logs** holds the most recent ten sessions on the current browser or desktop installation. New recordings and imports replace the oldest record when the library is full. Open a log to review it, export it as JSON, replay it, or delete it. **Open file** restores an exported report and all its recorded actions. **Delete all** clears the local library. Replays are watch-only, with autoplay and direct navigation by hand, betting street, or action. Ending a replay returns to the live table.
+**Saved logs** holds the most recent ten sessions on the current browser or desktop installation. New recordings and imports replace the oldest record when the library is full. Open a log to review it, export it as JSON, replay it, or delete it. **Open file** restores an exported report and all its recorded actions. **Delete all** clears the local library. Replays are watch-only, with autoplay and direct navigation by hand, betting street, or action. Each saved hand includes all players’ hole cards. Open the hand in Stats to see them, or watch through the last action of that hand in replay. Ending a replay returns to the live table.
 
 An existing bankroll run can resume from its last saved table position. Detailed replay and stats begin with actions recorded by this release.
 

@@ -4,7 +4,7 @@ import { animateDisclosure } from './disclosure.js';
 import { HAND_GUIDE, chipBreakdown, normalizeSettings, playerCombination, tableMoney, winningCombinations } from './presentation.js';
 import { HERO, STREETS, actionKey, applyAction, createSession, informationSet, legalActions, nextHand, potSize, tableView } from './engine.js';
 
-import { handNumber, pushHand, replayHand, retainLog, saveReview, startJournal } from './journal.js';
+import { canReviewHoleCards, finishJournal, handNumber, pushHand, replayHand, retainLog, saveReview, startJournal } from './journal.js';
 import { readJournalStore, writeJournalStore } from './journal-store.js';
 import { createStatsPanel } from './stats-ui.js';
 
@@ -108,13 +108,12 @@ function save() {
   if (replay) return;
   const record = journal?.hands.at(-1);
   if (journal && !journal.outcome && session.status !== 'playing' && !record.pending) {
-    finishJournal(session.status);
+    archiveJournal(session.status);
   } else persist({ active: journalForStorage() });
 }
 
-function finishJournal(outcome) {
-  journal.outcome = outcome;
-  journal.ended = Date.now();
+function archiveJournal(outcome) {
+  finishJournal(journal, outcome);
   const record = journal.hands.at(-1);
   if (record.pending) {
     record.unreviewed = (record.unreviewed ?? 0) + 1;
@@ -142,7 +141,7 @@ async function restore() {
     if (old?.mode !== 'simulation' || !old.players?.[HERO] || !old.hand?.seats?.includes(HERO)) return;
     session = old;
     journal = startJournal(old, crypto.randomUUID());
-    if (session.status !== 'playing') await finishJournal(session.status);
+    if (session.status !== 'playing') await archiveJournal(session.status);
     else await persist({ active: journal });
     if (!storageError) localStorage.removeItem(KEY);
   } catch { /* A damaged legacy save leaves the setup available. */ }
@@ -239,7 +238,7 @@ function renderBoard(view, combo, winners) {
   boardKey = handKey;
 }
 
-function seatMarkup(player, index, location, view, combo, winningHand) {
+function seatMarkup(player, index, location, view, combo, winningHand, revealAll) {
   const [x, y] = location;
   const style = ' style="--x:' + x + '%;--y:' + y + '%;--avatar:' + colors[index] + '"';
   if (!player) {
@@ -252,11 +251,11 @@ function seatMarkup(player, index, location, view, combo, winningHand) {
   const shown = player.cards ?? (!player.folded && !view.result ? [null, null] : null);
   const allIn = !view.result && !player.stack && !player.folded;
   const classes = ['seat', index === HERO && 'hero', facing && 'active', paid && 'winner', winningHand && 'opponent-winner', allIn && 'all-in',
-    player.folded && 'folded', shown && 'has-cards'].filter(Boolean).join(' ');
+    player.folded && 'folded', revealAll && 'cards-revealed', shown && 'has-cards'].filter(Boolean).join(' ');
   const role = player.role ? '<span class="seat-role" aria-label="' +
     ({ D: 'Dealer button', 'D/SB': 'Dealer button and small blind', SB: 'Small blind', BB: 'Big blind' })[player.role] +
     '">' + (player.role === 'D/SB' ? 'D' : player.role) + '</span>' : '';
-  const label = paid ? '+' + dollar(paid) + (winningHand ? ' · ' + winningHand.name : '') : view.result ? view.result.names[index] :
+  const label = paid ? '+' + dollar(paid) + (winningHand ? ' · ' + winningHand.name : '') : revealAll && player.folded ? 'Folded' : view.result ? view.result.names[index] :
     allIn ? player.latest?.type === 'call' ? 'All-in call' : 'All-in' : player.latest ? publicMove(player.latest) : null;
   const bank = preferences.chips ? chipsMarkup(player.stack, player.name + ' available stack', true) : '';
   return '<div class="' + classes + '"' + style + '><div class="seat-body">' +
@@ -349,7 +348,8 @@ function renderCombination(combo, view) {
 }
 
 function renderTable() {
-  const view = session ? tableView(session) : null;
+  const revealAll = canReviewHoleCards(session, replay?.log, replay?.index, replay?.step);
+  const view = session ? tableView(session, { revealAll }) : null;
   const combo = view ? playerCombination(view.seats[HERO].cards, view.board) : null;
   const winners = winningCombinations(view);
   const boardCombo = winners.size && !view.result.payouts[HERO] ? null : combo;
@@ -360,7 +360,7 @@ function renderTable() {
     order.length === 4 ? [0, 1, 3, 5] : order.length === 5 ? [0, 1, 2, 4, 5] : [0, 1, 2, 3, 4, 5];
   for (const [slot, location] of locations.entries()) {
     const seat = view ? order[mapped.indexOf(slot)] : slot;
-    const markup = seat === undefined ? '' : seatMarkup(logical[seat], seat, location, view, combo, winners.get(seat));
+    const markup = seat === undefined ? '' : seatMarkup(logical[seat], seat, location, view, combo, winners.get(seat), revealAll);
     const previous = seatMarkupBySlot.get(slot);
     if (previous?.markup === markup) continue;
     if (markup === '') {
@@ -591,7 +591,7 @@ function reset() {
   stopWork();
   if (journal && !journal.outcome) {
     const ending = session.status === 'playing' ? 'ended' : session.status;
-    finishJournal(ending);
+    archiveJournal(ending);
   }
   session = null;
   journal = null;
@@ -863,7 +863,7 @@ statsPanel = createStatsPanel({
   getContext: () => ({ session, journal, archives, replay, storageError }),
   startReplay,
   changeArchives: logs => { archives = logs; persist({ logs, active: journalForStorage() }); },
-  dollar, signed, escape, publicMove
+  dollar, signed, escape, publicMove, cardMarkup
 });
 render();
 await restore();
