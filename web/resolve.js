@@ -18,7 +18,7 @@ function terminalUtility(position, startingStacks) {
   const refund = returnUncalled(amounts);
   if (refund) amounts[refund.seat] -= refund.amount;
   const rake = rakeAmount(potSize(amounts), hand.street, position.rake);
-  const layers = potLayers(amounts, live, rake).map(({ size, eligible }) => ({
+  const layers = potLayers(amounts, live, rake, position.mergePotLayers === true).map(({ size, eligible }) => ({
     size, eligible: eligible.sort((a, b) => (a - button + 5) % 6 - (b - button + 5) % 6)
   }));
   const balance = position.players.map(({ stack }, seat) =>

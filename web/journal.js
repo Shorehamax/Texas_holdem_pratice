@@ -151,7 +151,8 @@ function validOrigin(session) {
   const validRules = cash ? session.target === undefined && session.status !== 'won' && validRake(session.rake) &&
     session.bb === CASH_BIG_BLIND && session.sb === CASH_SMALL_BLIND && session.startingStack === CASH_STACK :
     session.mode === 'simulation' && isInt(session.target, 1_000_000, 10_000_000_000) && session.rake === undefined;
-  if (!validRules || !['playing', 'won', 'busted'].includes(session.status) || !isInt(session.seed, 0, 0xffffffff) ||
+  if (!validRules || (session.mergePotLayers !== undefined && typeof session.mergePotLayers !== 'boolean') ||
+      !['playing', 'won', 'busted'].includes(session.status) || !isInt(session.seed, 0, 0xffffffff) ||
       !isInt(session.bb, 1) || !isInt(session.sb, 1, session.bb) ||
       !isInt(session.startingStack, 1) || !isInt(session.handNumber, 1) ||
       !isInt(session.maxOpponents, 1, MAX_SEATS - 1) || !isInt(session.nextIdentity, 0) ||

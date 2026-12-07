@@ -68,6 +68,30 @@ test('side pots, unmatched refunds, and odd cents are conserved', () => {
   assert.deepEqual(awardPots([1, 1, 1, 0, 0, 0], [0, 2], [9, 0, 9, 0, 0, 0], 2).payouts, [2, 0, 1, 0, 0, 0]);
 });
 
+test('folded contributions are combined before split-pot odd cents are awarded', () => {
+  const contributions = [3, 3, 2, 1, 1, 0];
+  const ranks = [9, 9, 0, 0, 0, 0];
+  const result = awardPots(contributions, [0, 1], ranks, 5);
+  assert.deepEqual(result.pots, [{ size: 10, winners: [0, 1] }]);
+  assert.deepEqual(result.payouts, [5, 5, 0, 0, 0, 0]);
+  assert.deepEqual(awardPots(contributions, [0, 1], ranks, 5, 0, false).payouts, [6, 4, 0, 0, 0, 0]);
+});
+
+test('cumulative short all-ins reopen action at the last full raise increment', () => {
+  const game = sim(42, 3);
+  const opener = game.hand.actor;
+  const unit = game.bb;
+  applyAction(game, { type: 'raise', to: 3 * unit });
+  for (const total of [4 * unit, 5 * unit]) {
+    const seat = game.hand.actor;
+    game.players[seat].stack = total - game.hand.wagers[seat];
+    applyAction(game, { type: 'raise', to: total });
+  }
+  applyAction(game, { type: 'call' });
+  assert.equal(game.hand.actor, opener);
+  assert.equal(legalActions(game).minTo, 7 * unit);
+});
+
 test('a called all-in exposes all live hands after side-pot betting ends', () => {
   const game = sim(44, 4);
   const { hand } = game;

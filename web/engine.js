@@ -32,6 +32,7 @@ export function createSession({ target, opponents, seed, rake = DEFAULT_RAKE }) 
   const startingStack = legacy ? target / 10 : CASH_STACK;
   const session = {
     ...(legacy ? { mode: 'simulation', target } : { mode: 'cash', rake: { ...rake } }),
+    mergePotLayers: true,
     maxOpponents, bb, sb: legacy ? Math.floor(bb / 2) : CASH_SMALL_BLIND, startingStack,
     seed: seed >>> 0, handNumber: 0, button: integer(random, 0, maxOpponents),
     players: Array(MAX_SEATS).fill(null), hand: null, nextIdentity: 0, status: 'playing',
@@ -273,7 +274,7 @@ export function returnUncalled(contributions) {
   return { seat: sorted[0].seat, amount };
 }
 
-export function potLayers(contributions, activeSeats, rake = 0) {
+export function potLayers(contributions, activeSeats, rake = 0, merge = true) {
   const layers = [];
   const levels = [...new Set(contributions.filter(Boolean))].sort((a, b) => a - b);
   let previous = 0;
@@ -288,16 +289,20 @@ export function potLayers(contributions, activeSeats, rake = 0) {
     if (!eligible.length) throw new Error('Pot has no eligible player.');
     total += size;
     const nextTaken = rake ? (total === gross ? rake : Math.floor(rake * (total / gross))) : 0;
-    layers.push({ size: size - (nextTaken - taken), eligible });
+    const net = size - (nextTaken - taken);
+    const last = layers.at(-1);
+    // Eligibility only shrinks, so equal counts mean both layers belong to the same pot.
+    if (merge && last?.eligible.length === eligible.length) last.size += net;
+    else layers.push({ size: net, eligible });
     taken = nextTaken;
   }
   return layers;
 }
 
-export function awardPots(contributions, activeSeats, ranks, button, rake = 0) {
+export function awardPots(contributions, activeSeats, ranks, button, rake = 0, merge = true) {
   const payouts = contributions.map(() => 0);
   const pots = [];
-  for (const { size, eligible } of potLayers(contributions, activeSeats, rake)) {
+  for (const { size, eligible } of potLayers(contributions, activeSeats, rake, merge)) {
     const best = Math.max(...eligible.map(seat => ranks[seat]));
     const winners = eligible.filter(seat => ranks[seat] === best);
     winners.sort((a, b) => ((a - button + MAX_SEATS - 1) % MAX_SEATS) - ((b - button + MAX_SEATS - 1) % MAX_SEATS));
@@ -322,7 +327,8 @@ function settle(session) {
     hand.contributions[refund.seat] -= refund.amount;
   }
   const rake = rakeAmount(potSize(hand.contributions), hand.street, session.rake);
-  const { payouts, pots } = awardPots(hand.contributions, left, ranks, session.button, rake);
+  // Older recordings reconstruct stack sizes from their original payouts.
+  const { payouts, pots } = awardPots(hand.contributions, left, ranks, session.button, rake, session.mergePotLayers === true);
   for (const seat of hand.seats) session.players[seat].stack += payouts[seat];
   hand.actor = null;
   hand.pending = [];
@@ -343,6 +349,7 @@ export function informationSet(session, seat = session.hand.actor) {
     stacks: session.players.map(player => player?.stack ?? 0), wagers: [...hand.wagers],
     contributions: [...hand.contributions], legal: legalActions(session),
     rake: session.rake ? { ...session.rake } : undefined,
+    mergePotLayers: session.mergePotLayers === true,
     pending: [...hand.pending], lastFaced: [...hand.lastFaced],
     handNumber: session.handNumber, history: hand.history.map(record => ({ ...record }))
   };
@@ -372,7 +379,8 @@ export function tableView(session, { revealAll = false } = {}) {
 export function searchPosition(info) {
   const live = [info.seat, ...info.rivals];
   return {
-    bb: info.bb, button: info.button, rake: info.rake, players: info.stacks.map(stack => ({ stack })),
+    bb: info.bb, button: info.button, rake: info.rake, mergePotLayers: info.mergePotLayers,
+    players: info.stacks.map(stack => ({ stack })),
     hand: {
       seats: info.seats, actor: info.seat, street: info.street, pending: info.pending,
       lastFaced: info.lastFaced, current: info.legal.current, increment: info.legal.increment,

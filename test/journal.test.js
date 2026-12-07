@@ -137,3 +137,22 @@ test('finishing a betting street only unlocks review if the whole hand is over',
   assert.equal(game.hand.result.showdown, true);
   assert.equal(canReviewHoleCards(game, log, 0, log.hands[0].moves.length), true);
 });
+
+test('imported replays preserve the split-pot rule used in the recorded session', () => {
+  for (const oldLog of [true, false]) {
+    const game = createSession({ target: 1_000_000, opponents: 4, seed: 42 });
+    if (oldLog) delete game.mergePotLayers;
+    game.button = 4;
+    Object.assign(game.hand, {
+      board: [8, 9, 10, 11, 12], street: 3,
+      hole: [[13, 14], [15, 16], [17, 18], [19, 20], [21, 22], null], deck: [],
+      contributions: [3003, 3003, 2002, 1001, 1001, 0], wagers: Array(6).fill(0),
+      current: 0, folded: [false, false, true, true, true, false], pending: [0, 1], actor: 0
+    });
+    const log = startJournal(game, 'split-replay', 100);
+    callDown(game, log);
+    finishJournal(log, 'ended', 200);
+    const restored = replayHand(importJournal(exportJournal(log)), 0);
+    assert.deepEqual(restored.hand.result.payouts.slice(0, 2), oldLog ? [5006, 5004] : [5005, 5005]);
+  }
+});
