@@ -432,7 +432,7 @@ summary:hover { color: var(--gold-light); }
   .seat[data-slot="3"] .seat-action, .seat.opponent-winner .seat-action { padding-inline: 3px; }
   .seat:is([data-slot="2"], [data-slot="3"], [data-slot="4"]) .seat-meta > * { max-inline-size: 100%; }
   .seat[data-slot="0"] .seat-meta { inset-inline: 0; inline-size: auto; }
-  .seat[data-slot="0"] .table-wager { position: absolute; inset-inline-start: calc(100% + 7px); inset-block-end: 3px; }
+  .seat[data-slot="0"] .table-wager { position: absolute; inset-inline-start: calc(100% + 7px); inset-block-end: -5px; }
   .table-footer { min-height: 36px; gap: 6px; }
   .current-hand { gap: 5px; padding: 4px 6px 4px 4px; }
   .hand-icon { width: 21px; height: 21px; }
@@ -470,6 +470,7 @@ summary:hover { color: var(--gold-light); }
   .table-wager strong { display: flex; justify-content: center; flex-wrap: wrap; gap: 0 3px; min-inline-size: min-content; max-inline-size: 100%; padding: 1px 3px; }
   .wager-action { display: inline; }
   .wager-amount { flex: none; }
+  .table-layout:has(.seat:is([data-slot="2"], [data-slot="4"])) .seat[data-slot="3"] .wager-action { display: none; }
   .collected-pile { max-width: 100%; margin-block-start: -5px; }
   .collected-pile .chip-tray { min-height: 0; padding-top: 0; }
 }
@@ -481,7 +482,8 @@ summary:hover { color: var(--gold-light); }
   .seat[data-slot="5"] .hole { translate: 4px 0; }
 }
 @media (max-width: 350px) {
-  .table-layout { --edge-badge-inset: 8px; }
+  .seat:is([data-slot="2"], [data-slot="4"]) .seat-meta:has(.wager-amount.long-amount) { --edge-badge-inset: 6px; }
+  .seat:is([data-slot="2"], [data-slot="4"]) .wager-action { display: none; }
   .seat:is([data-slot="2"], [data-slot="4"]) { top: calc(25% - 41px); }
   .seat[data-slot="3"] .seat-meta { top: -37px; right: calc(100% - 7px); }
 }

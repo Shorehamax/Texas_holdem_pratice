@@ -266,7 +266,7 @@ function seatMarkup(player, index, slot, view, combo, winningHand, revealAll) {
     '<strong title="' + escape(label ?? wagerAmount) + '" aria-label="' +
     escape(player.name + (wagerAction ? ' · ' + wagerAction : ' wager') + ' ' + wagerAmount) + '">' +
     (wagerAction ? '<span class="wager-action">' + wagerAction + '</span>' : '') +
-    '<span class="wager-amount">' + wagerAmount + '</span></strong></div>' : '';
+    '<span class="wager-amount' + (wagerAmount.length > 10 ? ' long-amount' : '') + '">' + wagerAmount + '</span></strong></div>' : '';
   const cards = shown ? '<div class="hole">' + shown.map(card => {
     const mark = preferences.highlight && highlightOf(card, index === HERO ? combo : winningHand);
     return cardMarkup(card, 'back', null, mark && index !== HERO ? 'opponent-' + mark : mark);
