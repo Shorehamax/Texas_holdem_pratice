@@ -68,38 +68,54 @@ test('side pots, unmatched refunds, and odd cents are conserved', () => {
   assert.deepEqual(awardPots([1, 1, 1, 0, 0, 0], [0, 2], [9, 0, 9, 0, 0, 0], 2).payouts, [2, 0, 1, 0, 0, 0]);
 });
 
-test('a live showdown exposes each pot winner but retains mucked cards for review', () => {
+test('a called all-in exposes all live hands after side-pot betting ends', () => {
   const game = sim(44, 4);
   const { hand } = game;
   hand.hole = [[12, 25], [11, 24], [10, 23], [9, 22], [4, 17], null];
   hand.deck = [8, 15, 46, 14, 31, 16, 0, 13];
-  for (const [seat, committed] of [[1, 3000], [2, 6000], [3, 6000]]) {
-    game.players[seat].stack = committed - hand.wagers[seat];
-  }
+  game.players[1].stack = 3000 - hand.wagers[1];
   while (!hand.result) {
+    assert.ok(tableView(game).seats.slice(1, 5).every(player => player.cards === null));
     const seat = hand.actor;
     const legal = legalActions(game);
     const action = seat === 0 || seat === 4 ? { type: 'fold' } :
-      seat === 2 && legal.canRaise ? { type: 'raise', to: legal.maxTo } :
+      seat === 2 && hand.street === 0 && hand.current < 6000 ? { type: 'raise', to: 6000 } :
       { type: legal.toCall ? 'call' : 'check' };
     applyAction(game, action);
   }
 
+  assert.ok(hand.history.some(move => move.street === 3));
   assert.deepEqual(hand.result.revealed, [1, 2, 3]);
   assert.deepEqual(hand.result.pots.slice(-2).map(pot => pot.winners), [[1], [2]]);
   const live = tableView(game);
-  assert.deepEqual(live.result.revealed, [1, 2]);
-  assert.deepEqual(live.seats.slice(0, 5).map(seat => seat.cards), [...hand.hole.slice(0, 3), null, null]);
-  assert.equal(live.result.names[3], null);
-  assert.equal(live.result.ranks[3], 0);
+  assert.deepEqual(live.result.revealed, [1, 2, 3]);
+  assert.deepEqual(live.seats.slice(0, 5).map(seat => seat.cards), [...hand.hole.slice(0, 4), null]);
+  assert.equal(live.result.names[3], 'One pair');
   const review = tableView(game, { revealAll: true });
   assert.deepEqual(review.seats.slice(0, 5).map(seat => seat.cards), hand.hole.slice(0, 5));
-  assert.ok(review.result.ranks[3] > 0);
 });
 
-test('an opponent who wins when everyone folds keeps both cards hidden', () => {
+test('a losing opponent’s hand is shown when their all-in is matched', () => {
+  for (const allIn of [false, true]) {
+    const game = sim(41);
+    const { hand } = game;
+    hand.hole[0] = [12, 25];
+    hand.hole[1] = [11, 24];
+    hand.deck = [8, 15, 46, 14, 31, 16, 0, 13];
+    if (allIn) game.players[1].stack = game.bb - hand.wagers[1];
+    while (!hand.result) applyAction(game, { type: legalActions(game).toCall ? 'call' : 'check' });
+    assert.ok(hand.result.payouts[0] > 0);
+    assert.equal(hand.result.payouts[1], 0);
+    const view = tableView(game);
+    assert.deepEqual(view.seats[1].cards, allIn ? hand.hole[1] : null);
+    assert.equal(view.result.names[1], allIn ? 'One pair' : null);
+  }
+});
+
+test('an opponent who shoves and wins when everyone folds keeps both cards hidden', () => {
   const game = sim(41);
-  if (game.hand.actor !== 0) applyAction(game, { type: 'raise', to: legalActions(game).minTo });
+  if (game.hand.actor === 0) applyAction(game, { type: 'call' });
+  applyAction(game, { type: 'raise', to: legalActions(game).maxTo });
   assert.equal(game.hand.actor, 0);
   applyAction(game, { type: 'fold' });
   const view = tableView(game);
