@@ -350,12 +350,19 @@ export function informationSet(session, seat = session.hand.actor) {
 
 export function tableView(session, { revealAll = false } = {}) {
   const hand = session.hand;
+  const { result } = hand;
+  const revealed = result?.showdown ? result.revealed.filter(seat => result.payouts[seat] > 0) : [];
   const seats = session.players.map((player, seat) => player ? {
-    ...player, seat, folded: hand.folded[seat], wager: hand.result ? 0 : hand.wagers[seat], latest: hand.latest[seat],
-    cards: revealAll || seat === HERO || hand.result?.revealed.includes(seat) ? [...hand.hole[seat]] : null,
+    ...player, seat, folded: hand.folded[seat], wager: result ? 0 : hand.wagers[seat], latest: hand.latest[seat],
+    cards: revealAll || seat === HERO || revealed.includes(seat) ? [...hand.hole[seat]] : null,
     role: seat === session.button ? seat === hand.small ? 'D/SB' : 'D' : seat === hand.small ? 'SB' : seat === hand.big ? 'BB' : null
   } : null);
-  return { seats, pot: potSize(hand.contributions), board: [...hand.board], street: hand.street, actor: hand.actor, result: hand.result };
+  const visibleResult = result && {
+    ...result, revealed,
+    names: result.names.map((name, seat) => seats[seat]?.cards ? name : null),
+    ranks: result.names.map((_, seat) => seats[seat]?.cards ? result.ranks?.[seat] ?? 0 : 0)
+  };
+  return { seats, pot: potSize(hand.contributions), board: [...hand.board], street: hand.street, actor: hand.actor, result: visibleResult };
 }
 
 // Public betting state for a search branch. No hole cards or deck are involved.

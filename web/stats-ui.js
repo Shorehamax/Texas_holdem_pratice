@@ -122,7 +122,7 @@ export function createStatsPanel({ getContext, startReplay, changeArchives, doll
   }
 
   function holeCardReview(log, index, state, step) {
-    if (!canReviewHoleCards(state, log, index, step)) return '';
+    if (!canReviewHoleCards(log, index, step)) return '';
     const { hand } = state;
     const rows = recordedHoleCards(log, index, state).map(({ seat, name, cards }) => {
       const paid = hand.result?.payouts[seat] ?? 0;

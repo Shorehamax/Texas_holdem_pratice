@@ -94,25 +94,25 @@ test('archive storage retains at most ten logs and refreshes an imported duplica
 });
 
 
-test('folded holes stay hidden until the hand settles and round-trip in session logs', () => {
+test('hole card review unlocks after the session ends and survives the log round-trip', () => {
   const game = createSession({ target: 1_000_000, opponents: 5, seed: 456 });
   const log = startJournal(game, 'all-seats', 100);
   apply(game, log, { type: 'fold' });
-  assert.equal(canReviewHoleCards(game, log, 0, 1), false);
+  assert.equal(canReviewHoleCards(log, 0, 1), false);
   while (!game.hand.result) apply(game, log, { type: 'fold' });
   const step = log.hands[0].moves.length;
   assert.equal(game.status, 'playing');
   assert.equal(game.hand.result.showdown, false);
-  assert.equal(canReviewHoleCards(game, log, 0, step), true);
+  assert.equal(canReviewHoleCards(log, 0, step), false);
   assert.equal(tableView(game).seats.slice(1).every(seat => seat.cards === null), true);
   assert.equal(log.hands[0].holeCards, undefined);
   assert.equal(nextHand(game), true);
   pushHand(log, game);
   finishJournal(log, 'ended', 200);
-  assert.equal(canReviewHoleCards(replayHand(log, 0, step - 1), log, 0, step - 1), false);
-  assert.equal(canReviewHoleCards(replayHand(log, 0, step), log, 0, step), true);
-  assert.equal(canReviewHoleCards(replayHand(log, 1), log, 1, 0), true);
-  const faceUp = tableView(replayHand(log, 0), { revealAll: true });
+  assert.equal(canReviewHoleCards(log, 0, step - 1), false);
+  assert.equal(canReviewHoleCards(log, 0, step), true);
+  assert.equal(canReviewHoleCards(log, 1, 0), true);
+  const faceUp = tableView(replayHand(log, 0), { revealAll: canReviewHoleCards(log, 0, step) });
   assert.equal(faceUp.seats.filter(seat => seat.folded).length, 5);
   assert.deepEqual(faceUp.seats.map(seat => seat.cards), log.hands[0].holeCards.map(seat => seat.cards));
   assert.deepEqual(log.hands[1].holeCards.map(seat => seat.cards), game.hand.hole);

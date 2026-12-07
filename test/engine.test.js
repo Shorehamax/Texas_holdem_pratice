@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { DECK, handName, pack, randomStream, rankHand, shuffle } from '../web/cards.js';
 import {
-  applyAction, awardPots, createSession, informationSet, legalActions, nextHand, potSize, returnUncalled
+  applyAction, awardPots, createSession, informationSet, legalActions, nextHand, potSize, returnUncalled, tableView
 } from '../web/engine.js';
 import { analyze, candidates, reviewDecision, riverStrengths } from '../web/strategy.js';
 
@@ -66,6 +66,46 @@ test('side pots, unmatched refunds, and odd cents are conserved', () => {
   assert.deepEqual(awardPots(contributions, [0, 1, 2], [9, 5, 4, 0, 0, 0], 2).payouts, [120, 120, 0, 0, 0, 0]);
   assert.deepEqual(returnUncalled([40, 90, 100, 0, 0, 0]), { seat: 2, amount: 10 });
   assert.deepEqual(awardPots([1, 1, 1, 0, 0, 0], [0, 2], [9, 0, 9, 0, 0, 0], 2).payouts, [2, 0, 1, 0, 0, 0]);
+});
+
+test('a live showdown exposes each pot winner but retains mucked cards for review', () => {
+  const game = sim(44, 4);
+  const { hand } = game;
+  hand.hole = [[12, 25], [11, 24], [10, 23], [9, 22], [4, 17], null];
+  hand.deck = [8, 15, 46, 14, 31, 16, 0, 13];
+  for (const [seat, committed] of [[1, 3000], [2, 6000], [3, 6000]]) {
+    game.players[seat].stack = committed - hand.wagers[seat];
+  }
+  while (!hand.result) {
+    const seat = hand.actor;
+    const legal = legalActions(game);
+    const action = seat === 0 || seat === 4 ? { type: 'fold' } :
+      seat === 2 && legal.canRaise ? { type: 'raise', to: legal.maxTo } :
+      { type: legal.toCall ? 'call' : 'check' };
+    applyAction(game, action);
+  }
+
+  assert.deepEqual(hand.result.revealed, [1, 2, 3]);
+  assert.deepEqual(hand.result.pots.slice(-2).map(pot => pot.winners), [[1], [2]]);
+  const live = tableView(game);
+  assert.deepEqual(live.result.revealed, [1, 2]);
+  assert.deepEqual(live.seats.slice(0, 5).map(seat => seat.cards), [...hand.hole.slice(0, 3), null, null]);
+  assert.equal(live.result.names[3], null);
+  assert.equal(live.result.ranks[3], 0);
+  const review = tableView(game, { revealAll: true });
+  assert.deepEqual(review.seats.slice(0, 5).map(seat => seat.cards), hand.hole.slice(0, 5));
+  assert.ok(review.result.ranks[3] > 0);
+});
+
+test('an opponent who wins when everyone folds keeps both cards hidden', () => {
+  const game = sim(41);
+  if (game.hand.actor !== 0) applyAction(game, { type: 'raise', to: legalActions(game).minTo });
+  assert.equal(game.hand.actor, 0);
+  applyAction(game, { type: 'fold' });
+  const view = tableView(game);
+  assert.equal(view.result.showdown, false);
+  assert.ok(view.result.payouts[1] > 0);
+  assert.equal(view.seats[1].cards, null);
 });
 
 test('an empty table gets a fresh opponent, with a separate identity, during a bankroll run', () => {
