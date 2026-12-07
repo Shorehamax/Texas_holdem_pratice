@@ -144,3 +144,22 @@ test('native batch and portable hand ranking agree', { skip: !existsSync(binary)
   assert.equal(result.status, 0);
   assert.deepEqual(JSON.parse(result.stdout).ranks, deals.map(rankHand));
 });
+
+test('the betting abstraction keeps deep opens and flops off the default shove size', () => {
+  const deep = {
+    street: 0, bb: 100, hole: [12, 25], history: [], rivals: [1],
+    contributions: [50, 100], stacks: [9950, 9900], wagers: [50, 100],
+    legal: { canRaise: true, current: 100, toCall: 50, wager: 50, minTo: 200, maxTo: 10000 }
+  };
+  assert.ok(candidates(deep).filter(action => action.type === 'raise').every(action => action.to <= 325));
+  const flop = {
+    ...deep, street: 1, contributions: [500, 500], stacks: [9500, 9500], wagers: [0, 0],
+    legal: { canRaise: true, current: 0, toCall: 0, wager: 0, minTo: 100, maxTo: 9500 }
+  };
+  assert.ok(candidates(flop).filter(action => action.type === 'raise').every(action => action.to <= 1500));
+  const customShove = { type: 'raise', to: 9500 };
+  assert.ok(candidates(flop, customShove).some(action => action.to === customShove.to));
+  const shortFlop = { ...flop, stacks: [1200, 9500], legal: { ...flop.legal, maxTo: 1200 } };
+  assert.ok(candidates(shortFlop).some(action => action.to === 1200));
+  assert.ok(candidates({ ...flop, street: 3 }).some(action => action.to === 9500));
+});

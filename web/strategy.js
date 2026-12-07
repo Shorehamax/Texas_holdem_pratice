@@ -62,12 +62,15 @@ function publicSeed(info) {
   return hash >>> 0;
 }
 
-function likelihood(strength, move, position, seats) {
+function likelihood(strength, move, position, seats, bb) {
   if (move.type === 'raise') {
     const price = Math.min(2, move.paid / Math.max(1, move.pot));
-    const cutoff = move.street === 0 ? .49 + .024 * position + .03 * price : .56 + .07 * price;
+    const preflopPressure = Math.log2(Math.max(1, move.faced / bb));
+    const cutoff = move.street === 0
+      ? Math.min(.94, .49 + .024 * position + .03 * price + .072 * preflopPressure)
+      : .56 + .07 * price;
     const value = sigmoid((strength - cutoff) * 12);
-    const bluff = move.street === 0 ? .045 : .13 / Math.max(1, seats - 2);
+    const bluff = move.street === 0 ? .045 / (1 + preflopPressure) : .13 / Math.max(1, seats - 2);
     return bluff + (.93 - bluff) * value;
   }
   if (move.type === 'call') {
@@ -89,7 +92,7 @@ function weightedRange(info, seat, excluded) {
     const strengths = [];
     for (const move of timeline) {
       strengths[move.street] ??= boardStrength(cards, boardAt[move.street]);
-      weight *= likelihood(strengths[move.street], move, position, info.seats.length);
+      weight *= likelihood(strengths[move.street], move, position, info.seats.length, info.bb);
     }
     cumulative += weight;
     entries.push({ cards, strength: strengths[info.street] ?? boardStrength(cards, info.board), cumulative });
@@ -146,15 +149,28 @@ export function candidates(info, extra) {
   const choices = legal.toCall ? [{ type: 'fold' }, { type: 'call' }] : [{ type: 'check' }];
   if (!legal.canRaise) return choices;
   const potAfterCall = potSize(info.contributions) + legal.toCall;
-  const preflopOpen = info.street === 0 && legal.current === info.bb;
-  const raiseSizes = preflopOpen ? [2.25, 2.75, 3.25].map(size => Math.round(info.bb * size)) :
-    info.street === 0 ? [2.7, 3.25, 4].map(size => Math.round(legal.current * size)) :
-    [.33, .65, 1, 1.5].map(fraction => legal.current + Math.round(potAfterCall * fraction));
   const caps = info.rivals.map(seat => info.stacks[seat] + info.wagers[seat]);
   const effectiveMax = Math.min(legal.maxTo, Math.max(...caps));
+  let raiseSizes;
+  if (info.street === 0) {
+    const raises = info.history.filter(move => move.type === 'raise').length;
+    if (!raises) {
+      raiseSizes = [2.25, 2.75, 3.25].map(size => Math.round(info.bb * size));
+    } else {
+      const multipliers = raises === 1 ? [2.7, 3.25, 4] : [2.05, 2.3, 2.55];
+      raiseSizes = multipliers.map(size => Math.round(legal.current * size));
+    }
+    if (effectiveMax <= 16 * info.bb || (raises > 0 && effectiveMax <= legal.current * 3) || raises >= 3) {
+      raiseSizes.push(effectiveMax);
+    }
+  } else {
+    raiseSizes = [.33, .65, 1, 1.5].map(fraction => legal.current + Math.round(potAfterCall * fraction));
+    const usesRiverSolver = info.street === 3 && info.rivals.length === 1;
+    // The one-step model undervalues bets that can earn more on later streets.
+    // Leave deep shoves to the heads-up river tree rather than offer them at every node.
+    if (usesRiverSolver || effectiveMax - legal.current <= 1.5 * potAfterCall) raiseSizes.push(effectiveMax);
+  }
   const sizes = [legal.minTo, ...raiseSizes];
-  if (info.street > 0 || effectiveMax <= 16 * info.bb ||
-      effectiveMax <= legal.current * 3 || preflop(info.hole) >= .90) sizes.push(effectiveMax);
   for (let index = 0; index < sizes.length; index++) {
     sizes[index] = clamp(sizes[index], legal.minTo, Math.max(legal.minTo, effectiveMax));
   }
@@ -168,7 +184,7 @@ function preflopContinuationCost(info, action) {
   const raises = info.history.filter(move => move.type === 'raise').length;
   const quality = preflop(info.hole);
   const price = (action.to - info.legal.wager) / info.bb;
-  const floor = raises ? .60 + .035 * Math.min(raises, 3) : .49 + .018 * (info.rivals.length - 1);
+  const floor = raises ? .62 + .064 * Math.min(raises, 4) : .49 + .018 * (info.rivals.length - 1);
   const marginal = Math.max(0, floor - quality) * price * 2.75;
   const oversized = Math.max(0, price - 14) * Math.max(0, .82 - quality) * .85;
   return (marginal + oversized) * info.bb;
