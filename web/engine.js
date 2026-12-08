@@ -355,10 +355,24 @@ export function informationSet(session, seat = session.hand.actor) {
   };
 }
 
-export function tableView(session, { revealAll = false } = {}) {
+function calledRiverSeat(hand, revealed) {
+  if (!hand.result?.showdown || !hand.result.revealed.includes(HERO)) return null;
+  const index = hand.history.findLastIndex(move => move.street === 3 && move.type === 'raise');
+  const bet = hand.history[index];
+  if (!bet || bet.seat === HERO || revealed.includes(bet.seat) || !hand.result.revealed.includes(bet.seat)) return null;
+  const called = hand.history.slice(index + 1).some(move => move.seat === HERO && move.type === 'call');
+  return called ? bet.seat : null;
+}
+
+export function tableView(session, { revealAll = false, showCalledHand = false } = {}) {
   const hand = session.hand;
   const { result } = hand;
-  const revealed = result?.showdown ? result.revealed : [];
+  const showdownSeats = result?.showdown ? result.revealed : [];
+  // Stacks already include payouts. Exclude those to check for a matched all-in.
+  const calledAllIn = showdownSeats.some(seat => session.players[seat].stack === result.payouts[seat]);
+  const automatic = calledAllIn ? showdownSeats : showdownSeats.filter(seat => result.payouts[seat] > 0);
+  const calledSeat = calledAllIn || revealAll ? null : calledRiverSeat(hand, automatic);
+  const revealed = showCalledHand && calledSeat !== null ? [...automatic, calledSeat] : automatic;
   const seats = session.players.map((player, seat) => player ? {
     ...player, seat, folded: hand.folded[seat], wager: result ? 0 : hand.wagers[seat], latest: hand.latest[seat],
     cards: revealAll || seat === HERO || revealed.includes(seat) ? [...hand.hole[seat]] : null,
@@ -369,7 +383,8 @@ export function tableView(session, { revealAll = false } = {}) {
     names: result.names.map((name, seat) => seats[seat]?.cards ? name : null),
     ranks: result.names.map((_, seat) => seats[seat]?.cards ? result.ranks?.[seat] ?? 0 : 0)
   };
-  return { seats, pot: potSize(hand.contributions), board: [...hand.board], street: hand.street, actor: hand.actor, result: visibleResult };
+  return { seats, pot: potSize(hand.contributions), board: [...hand.board], street: hand.street, actor: hand.actor,
+    result: visibleResult, canShowCalledHand: calledSeat !== null && !showCalledHand };
 }
 
 // Public betting state for a search branch. No hole cards or deck are involved.

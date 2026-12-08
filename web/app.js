@@ -27,6 +27,7 @@ let processing = false;
 let journal = null;
 let archives = [];
 let replay = null;
+let shownCalledHand = null;
 let storageError = '';
 let statsPanel;
 let replayTimer;
@@ -255,7 +256,7 @@ function seatMarkup(player, index, slot, view, combo, winningHand, revealAll) {
   const role = player.role ? '<span class="seat-role" aria-label="' +
     ({ D: 'Dealer button', 'D/SB': 'Dealer button and small blind', SB: 'Small blind', BB: 'Big blind' })[player.role] +
     '">' + (player.role === 'D/SB' ? 'D' : player.role) + '</span>' : '';
-  const resultLabel = player.folded ? 'Folded' : view.result?.names[index];
+  const resultLabel = player.folded ? 'Folded' : view.result?.names[index] ?? (view.result?.showdown && !player.cards ? 'Mucked' : null);
   const label = paid ? '+' + dollar(paid) + (winningHand ? ' · ' + winningHand.name : '') : view.result ? resultLabel :
     allIn ? player.latest?.type === 'call' ? 'All-in call' : 'All-in' : player.latest ? publicMove(player.latest) : null;
   const action = label ? '<span class="seat-action" title="' + escape(label) + '">' + escape(label) + '</span>' : '';
@@ -415,7 +416,7 @@ function renderCombination(combo, view) {
 
 function renderTable() {
   const revealAll = replay ? canReviewHoleCards(session, replay.log, replay.index, replay.step) : false;
-  const view = session ? tableView(session, { revealAll }) : null;
+  const view = session ? tableView(session, { revealAll, showCalledHand: session.hand === shownCalledHand }) : null;
   const combo = view ? playerCombination(view.seats[HERO].cards, view.board) : null;
   const winners = winningCombinations(view);
   const boardCombo = winners.size && !view.result.payouts[HERO] ? null : combo;
@@ -464,6 +465,7 @@ function renderTable() {
   const status = error || (view?.result ? resultText(view) : roster) ||
     (!view ? 'Choose your table settings to deal in.' : view.actor === HERO ? (replay ? 'Your recorded turn.' : 'Action is on you.') : view.seats[view.actor]?.name + (replay ? ' to act.' : ' is thinking…'));
   if ($('table-note').textContent !== status) $('table-note').textContent = status;
+  return view;
 }
 
 function showSessionFinish(status) {
@@ -504,7 +506,7 @@ function playTableMove(action) {
   }
 }
 
-function renderActions() {
+function renderActions(view) {
   $('action-dock').hidden = Boolean(replay);
   $('replay-dock').hidden = !replay;
   if (replay) {
@@ -517,6 +519,7 @@ function renderActions() {
   $('fold').hidden = Boolean(result);
   $('passive').hidden = Boolean(result);
   $('show-raise').hidden = Boolean(result);
+  $('show-called-hand').hidden = !view?.canShowCalledHand;
   $('next-hand').hidden = !result || session.status !== 'playing' || processing;
   $('retry').hidden = !error || !session || session.hand.actor === HERO || Boolean(result);
   $('fold').disabled = noAction || !legal.toCall;
@@ -572,8 +575,8 @@ function render() {
   $('backend').textContent = runtime === 'CUDA' ? 'CUDA equity' : runtime === 'Native CPU' ? 'Native CPU' : 'CPU strategy';
   $('new-session').hidden = !session || Boolean(replay);
   $('new-session').textContent = session?.status === 'playing' ? 'End session' : 'New session';
-  renderTable();
-  renderActions();
+  const view = renderTable();
+  renderActions(view);
   renderSidebar();
   statsPanel?.refresh();
 }
@@ -845,6 +848,13 @@ $('passive').addEventListener('click', () => {
   if (session) play({ type: legalActions(session)?.toCall ? 'call' : 'check' });
 });
 $('show-raise').addEventListener('click', openRaise);
+$('show-called-hand').addEventListener('click', () => {
+  if (replay || !session || $('show-called-hand').hidden) return;
+  shownCalledHand = session.hand;
+  render();
+  const next = $('next-hand');
+  (next.hidden ? $('open-stats') : next).focus({ preventScroll: true });
+});
 $('next-hand').addEventListener('click', () => {
   error = '';
   if (!replay && session && !processing && nextHand(session)) {

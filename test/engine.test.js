@@ -119,7 +119,7 @@ test('a called all-in exposes all live hands after side-pot betting ends', () =>
   assert.deepEqual(review.seats.slice(0, 5).map(seat => seat.cards), hand.hole.slice(0, 5));
 });
 
-test('a losing opponent’s hand is shown at showdown with or without an all-in', () => {
+test('a losing opponent mucks after a check-down and shows after a called all-in', () => {
   for (const allIn of [false, true]) {
     const game = sim(41);
     const { hand } = game;
@@ -134,9 +134,36 @@ test('a losing opponent’s hand is shown at showdown with or without an all-in'
     assert.ok(hand.result.payouts[0] > 0);
     assert.equal(hand.result.payouts[1], 0);
     const view = tableView(game);
-    assert.deepEqual(view.seats[1].cards, hand.hole[1]);
-    assert.equal(view.result.names[1], 'One pair');
+    assert.deepEqual(view.seats[1].cards, allIn ? hand.hole[1] : null);
+    assert.equal(view.result.names[1], allIn ? 'One pair' : null);
+    assert.equal(view.canShowCalledHand, false);
   }
+});
+
+test('calling the river lets you request only the final aggressor’s hand', () => {
+  const game = sim(41, 2);
+  const { hand } = game;
+  hand.hole[0] = [12, 25];
+  hand.hole[1] = [11, 24];
+  hand.hole[2] = [10, 23];
+  hand.deck = [8, 15, 46, 14, 31, 16, 0, 13];
+  while (hand.street < 3) applyAction(game, { type: legalActions(game).toCall ? 'call' : 'check' });
+  while (hand.actor !== 1) applyAction(game, { type: 'check' });
+  applyAction(game, { type: 'raise', to: legalActions(game).minTo });
+  assert.equal(tableView(game, { showCalledHand: true }).seats[1].cards, null);
+  while (!hand.result) applyAction(game, { type: 'call' });
+
+  const before = structuredClone(game);
+  const hidden = tableView(game);
+  assert.equal(hidden.canShowCalledHand, true);
+  assert.equal(hidden.seats[1].cards, null);
+  assert.equal(hidden.seats[2].cards, null);
+  const requested = tableView(game, { showCalledHand: true });
+  assert.equal(requested.canShowCalledHand, false);
+  assert.deepEqual(requested.seats[1].cards, hand.hole[1]);
+  assert.equal(requested.seats[2].cards, null);
+  assert.deepEqual(requested.result.payouts, hidden.result.payouts);
+  assert.deepEqual(game, before);
 });
 
 test('an opponent who shoves and wins when everyone folds keeps both cards hidden', () => {
@@ -149,6 +176,7 @@ test('an opponent who shoves and wins when everyone folds keeps both cards hidde
   assert.equal(view.result.showdown, false);
   assert.ok(view.result.payouts[1] > 0);
   assert.equal(view.seats[1].cards, null);
+  assert.equal(view.canShowCalledHand, false);
 });
 
 test('an empty table gets a fresh opponent, with a separate identity, during a bankroll run', () => {
