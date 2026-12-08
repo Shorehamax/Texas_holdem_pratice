@@ -4,7 +4,7 @@ import { animateDisclosure } from './disclosure.js';
 import { HAND_GUIDE, chipBreakdown, normalizeSettings, playerCombination, tableMoney, winningCombinations } from './presentation.js';
 import { CASH_BIG_BLIND, CASH_SMALL_BLIND, HERO, STREETS, actionKey, applyAction, createSession, informationSet, legalActions, nextHand, potSize, tableView } from './engine.js';
 
-import { canReviewHoleCards, finishJournal, handNumber, pushHand, recordedHoleCards, replayHand, retainLog, saveReview, startJournal } from './journal.js';
+import { canReviewHoleCards, finishJournal, handNumber, pushHand, recordCalledHandReveal, recordedHoleCards, replayHand, retainLog, saveReview, startJournal } from './journal.js';
 import { readJournalStore, writeJournalStore } from './journal-store.js';
 import { createStatsPanel } from './stats-ui.js';
 
@@ -27,7 +27,6 @@ let processing = false;
 let journal = null;
 let archives = [];
 let replay = null;
-let shownCalledHand = null;
 let storageError = '';
 let statsPanel;
 let replayTimer;
@@ -416,7 +415,8 @@ function renderCombination(combo, view) {
 
 function renderTable() {
   const revealAll = replay ? canReviewHoleCards(session, replay.log, replay.index, replay.step) : false;
-  const view = session ? tableView(session, { revealAll, showCalledHand: session.hand === shownCalledHand }) : null;
+  const showCalledHand = !replay && journal?.hands.at(-1)?.calledHandShown === true;
+  const view = session ? tableView(session, { revealAll, showCalledHand }) : null;
   const combo = view ? playerCombination(view.seats[HERO].cards, view.board) : null;
   const winners = winningCombinations(view);
   const boardCombo = winners.size && !view.result.payouts[HERO] ? null : combo;
@@ -519,7 +519,10 @@ function renderActions(view) {
   $('fold').hidden = Boolean(result);
   $('passive').hidden = Boolean(result);
   $('show-raise').hidden = Boolean(result);
-  $('show-called-hand').hidden = !view?.canShowCalledHand;
+  const calledHand = $('show-called-hand');
+  calledHand.hidden = !view?.canShowCalledHand && !view?.calledHandShown;
+  calledHand.disabled = Boolean(view?.calledHandShown);
+  calledHand.textContent = view?.calledHandShown ? 'Called hand shown' : 'Show called hand';
   $('next-hand').hidden = !result || session.status !== 'playing' || processing;
   $('retry').hidden = !error || !session || session.hand.actor === HERO || Boolean(result);
   $('fold').disabled = noAction || !legal.toCall;
@@ -849,8 +852,8 @@ $('passive').addEventListener('click', () => {
 });
 $('show-raise').addEventListener('click', openRaise);
 $('show-called-hand').addEventListener('click', () => {
-  if (replay || !session || $('show-called-hand').hidden) return;
-  shownCalledHand = session.hand;
+  if (replay || !recordCalledHandReveal(journal, session)) return;
+  save();
   render();
   const next = $('next-hand');
   (next.hidden ? $('open-stats') : next).focus({ preventScroll: true });

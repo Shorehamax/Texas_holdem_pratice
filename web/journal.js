@@ -1,4 +1,4 @@
-import { applyAction, CASH_BIG_BLIND, CASH_SMALL_BLIND, CASH_STACK, HERO, MAX_SEATS, nextHand, potSize, rakeAmount, validRake } from './engine.js';
+import { applyAction, CASH_BIG_BLIND, CASH_SMALL_BLIND, CASH_STACK, HERO, MAX_SEATS, nextHand, potSize, rakeAmount, tableView, validRake } from './engine.js';
 
 export const LOG_LIMIT = 10;
 export const LOG_FORMAT = 'riverline-session-v1';
@@ -42,6 +42,13 @@ export function replayHand(log, index, step = log.hands[index].moves.length) {
 export function canReviewHoleCards(session, log, index, step) {
   const record = log?.hands[index];
   return Boolean(session && record && step === record.moves.length && (session.hand.result || log.outcome));
+}
+
+export function recordCalledHandReveal(log, session) {
+  const record = log?.hands.at(-1);
+  if (!record || record.calledHandShown || !session || !tableView(session).canShowCalledHand) return false;
+  record.calledHandShown = true;
+  return true;
 }
 
 function dealtCards(session) {
@@ -210,6 +217,7 @@ export function importJournal(text) {
   let last;
   for (const [index, hand] of log.hands.entries()) {
     if (!hand || !Array.isArray(hand.moves) || !hand.moves.every(action) ||
+        (hand.calledHandShown !== undefined && typeof hand.calledHandShown !== 'boolean') ||
         !Array.isArray(hand.reviews) || !hand.reviews.every(review =>
           validReview(review) && isInt(review.step, 1, hand.moves.length))) {
       throw new Error('The log contains an invalid hand or decision.');

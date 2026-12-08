@@ -372,7 +372,8 @@ export function tableView(session, { revealAll = false, showCalledHand = false }
   const calledAllIn = showdownSeats.some(seat => session.players[seat].stack === result.payouts[seat]);
   const automatic = calledAllIn ? showdownSeats : showdownSeats.filter(seat => result.payouts[seat] > 0);
   const calledSeat = calledAllIn || revealAll ? null : calledRiverSeat(hand, automatic);
-  const revealed = showCalledHand && calledSeat !== null ? [...automatic, calledSeat] : automatic;
+  const calledHandShown = showCalledHand && calledSeat !== null;
+  const revealed = calledHandShown ? [...automatic, calledSeat] : automatic;
   const seats = session.players.map((player, seat) => player ? {
     ...player, seat, folded: hand.folded[seat], wager: result ? 0 : hand.wagers[seat], latest: hand.latest[seat],
     cards: revealAll || seat === HERO || revealed.includes(seat) ? [...hand.hole[seat]] : null,
@@ -384,7 +385,7 @@ export function tableView(session, { revealAll = false, showCalledHand = false }
     ranks: result.names.map((_, seat) => seats[seat]?.cards ? result.ranks?.[seat] ?? 0 : 0)
   };
   return { seats, pot: potSize(hand.contributions), board: [...hand.board], street: hand.street, actor: hand.actor,
-    result: visibleResult, canShowCalledHand: calledSeat !== null && !showCalledHand };
+    result: visibleResult, canShowCalledHand: calledSeat !== null && !calledHandShown, calledHandShown };
 }
 
 // Public betting state for a search branch. No hole cards or deck are involved.

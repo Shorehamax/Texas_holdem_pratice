@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { applyAction, createSession, informationSet, legalActions, nextHand, tableView } from '../web/engine.js';
-import { canReviewHoleCards, exportJournal, finishJournal, handStats, importJournal, LOG_LIMIT, pushHand, replayHand, retainLog, saveReview, sessionStats, startJournal } from '../web/journal.js';
+import { canReviewHoleCards, exportJournal, finishJournal, handStats, importJournal, LOG_LIMIT, pushHand, recordCalledHandReveal, replayHand, retainLog, saveReview, sessionStats, startJournal } from '../web/journal.js';
 
 function deal(seed = 456) {
   return createSession({ target: 1_000_000, opponents: 1, seed });
@@ -136,6 +136,32 @@ test('finishing a betting street only unlocks review if the whole hand is over',
   callDown(game, log);
   assert.equal(game.hand.result.showdown, true);
   assert.equal(canReviewHoleCards(game, log, 0, log.hands[0].moves.length), true);
+});
+
+test('a called river hand stays revealed when restoring the unfinished session', () => {
+  const game = deal();
+  game.hand.hole[0] = [12, 25];
+  game.hand.hole[1] = [11, 24];
+  game.hand.deck = [8, 15, 46, 14, 31, 16, 0, 13];
+  const log = startJournal(game, 'called-river');
+
+  while (game.hand.street < 3) apply(game, log, { type: legalActions(game).toCall ? 'call' : 'check' });
+  if (game.hand.actor === 0) apply(game, log, { type: 'check' });
+  apply(game, log, { type: 'raise', to: legalActions(game).minTo });
+  assert.equal(recordCalledHandReveal(log, game), false);
+  apply(game, log, { type: 'call' });
+  assert.equal(recordCalledHandReveal(log, game), true);
+  assert.equal(recordCalledHandReveal(log, game), false);
+
+  const saved = structuredClone(log);
+  const restored = replayHand(saved, 0);
+  const view = tableView(restored, { showCalledHand: saved.hands[0].calledHandShown });
+  assert.deepEqual(view.seats[1].cards, [11, 24]);
+  assert.equal(view.calledHandShown, true);
+  assert.equal(view.canShowCalledHand, false);
+  assert.ok(nextHand(restored));
+  pushHand(saved, restored);
+  assert.equal(saved.hands[1].calledHandShown, undefined);
 });
 
 test('imported replays preserve the split-pot rule used in the recorded session', () => {
