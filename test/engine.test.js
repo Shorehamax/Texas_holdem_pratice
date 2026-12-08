@@ -272,9 +272,6 @@ test('the betting abstraction keeps deep opens and flops off the default shove s
   assert.ok(candidates(flop, customShove).some(action => action.to === customShove.to));
   const shortFlop = { ...flop, stacks: [1200, 9500], legal: { ...flop.legal, maxTo: 1200 } };
   assert.ok(candidates(shortFlop).some(action => action.to === 1200));
-  assert.ok(!candidates({ ...flop, street: 3 }).some(action => action.to === 9500));
-  const lowerSprRiver = { ...shortFlop, street: 3, stacks: [2000, 9500], legal: { ...flop.legal, maxTo: 2000 } };
-  assert.ok(candidates(lowerSprRiver).some(action => action.to === 2000));
   const raised = {
     ...deep, history: [250, 550, 1000].map(to => ({ type: 'raise', street: 0, to })),
     contributions: [550, 1000], stacks: [9450, 9000], wagers: [550, 1000],
@@ -286,6 +283,21 @@ test('the betting abstraction keeps deep opens and flops off the default shove s
     ...raised, stacks: [2450, 9000], legal: { ...raised.legal, maxTo: 3000 }
   };
   assert.ok(candidates(shortPreflop).some(action => action.to === 3000));
+});
+
+test('river opening bets share one size across holdings and respect the effective stack', () => {
+  const river = {
+    street: 3, bb: 100, history: [], seat: 0, rivals: [1], button: 0,
+    contributions: [500, 500, 0], stacks: [9500, 9500, 0], wagers: [0, 0, 0],
+    legal: { canRaise: true, current: 0, toCall: 0, wager: 0, minTo: 100, maxTo: 9500 }
+  };
+  const bets = (info, extra) => candidates(info, extra).filter(action => action.type === 'raise').map(action => action.to);
+  assert.deepEqual(bets({ ...river, hole: [12, 25] }), [720]);
+  assert.deepEqual(bets({ ...river, hole: [0, 18] }), [720]);
+  assert.deepEqual(bets({ ...river, rivals: [1, 2], stacks: [9500, 9500, 9500] }), [550]);
+  assert.deepEqual(bets({ ...river, stacks: [9500, 600, 0] }), [600]);
+  assert.deepEqual(bets({ ...river, stacks: [9500, 40, 0] }), []);
+  assert.deepEqual(bets(river, { type: 'raise', to: 2000 }), [720, 2000]);
 });
 
 test('a deep shove can still be called with aces and folded with a weak hand', async () => {

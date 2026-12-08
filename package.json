@@ -1,7 +1,7 @@
 {
   "name": "riverline-holdem",
   "productName": "Riverline",
-  "version": "1.5.7",
+  "version": "1.5.8",
   "private": true,
   "description": "No-Limit Texas Hold’em bankroll simulation, stats, and replay",
   "type": "module",

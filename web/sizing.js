@@ -21,6 +21,12 @@ export function sizingContext(info) {
 export function betSizes(context, detailed) {
   const { legal, street, bb, effectiveTo, pot, raises, calls, rivals, inPosition } = context;
   if (!legal.canRaise || effectiveTo <= legal.current) return [];
+  if (street === 3 && !legal.current) {
+    // One size per public situation lets value hands and bluffs share a price.
+    if (effectiveTo < legal.minTo) return [];
+    const fraction = rivals === 1 ? .72 : .55;
+    return [Math.max(legal.minTo, Math.min(effectiveTo, Math.round(pot * fraction)))];
+  }
   const increment = effectiveTo - legal.current;
   const maxRatio = street === 1 ? 1.25 : street === 2 ? 1.4 : rivals === 1 ? 2.25 : 1.5;
   const jam = street === 0
