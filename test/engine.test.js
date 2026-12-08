@@ -119,7 +119,7 @@ test('a called all-in exposes all live hands after side-pot betting ends', () =>
   assert.deepEqual(review.seats.slice(0, 5).map(seat => seat.cards), hand.hole.slice(0, 5));
 });
 
-test('a losing opponent’s hand is shown when their all-in is matched', () => {
+test('a losing opponent’s hand is shown at showdown with or without an all-in', () => {
   for (const allIn of [false, true]) {
     const game = sim(41);
     const { hand } = game;
@@ -127,12 +127,15 @@ test('a losing opponent’s hand is shown when their all-in is matched', () => {
     hand.hole[1] = [11, 24];
     hand.deck = [8, 15, 46, 14, 31, 16, 0, 13];
     if (allIn) game.players[1].stack = game.bb - hand.wagers[1];
-    while (!hand.result) applyAction(game, { type: legalActions(game).toCall ? 'call' : 'check' });
+    while (!hand.result) {
+      assert.equal(tableView(game).seats[1].cards, null);
+      applyAction(game, { type: legalActions(game).toCall ? 'call' : 'check' });
+    }
     assert.ok(hand.result.payouts[0] > 0);
     assert.equal(hand.result.payouts[1], 0);
     const view = tableView(game);
-    assert.deepEqual(view.seats[1].cards, allIn ? hand.hole[1] : null);
-    assert.equal(view.result.names[1], allIn ? 'One pair' : null);
+    assert.deepEqual(view.seats[1].cards, hand.hole[1]);
+    assert.equal(view.result.names[1], 'One pair');
   }
 });
 

@@ -255,7 +255,7 @@ function seatMarkup(player, index, slot, view, combo, winningHand, revealAll) {
   const role = player.role ? '<span class="seat-role" aria-label="' +
     ({ D: 'Dealer button', 'D/SB': 'Dealer button and small blind', SB: 'Small blind', BB: 'Big blind' })[player.role] +
     '">' + (player.role === 'D/SB' ? 'D' : player.role) + '</span>' : '';
-  const resultLabel = player.folded ? 'Folded' : view.result?.names[index] ?? (view.result?.showdown && !player.cards ? 'Mucked' : null);
+  const resultLabel = player.folded ? 'Folded' : view.result?.names[index];
   const label = paid ? '+' + dollar(paid) + (winningHand ? ' · ' + winningHand.name : '') : view.result ? resultLabel :
     allIn ? player.latest?.type === 'call' ? 'All-in call' : 'All-in' : player.latest ? publicMove(player.latest) : null;
   const action = label ? '<span class="seat-action" title="' + escape(label) + '">' + escape(label) + '</span>' : '';

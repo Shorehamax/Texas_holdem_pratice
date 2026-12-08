@@ -358,10 +358,7 @@ export function informationSet(session, seat = session.hand.actor) {
 export function tableView(session, { revealAll = false } = {}) {
   const hand = session.hand;
   const { result } = hand;
-  const showdownSeats = result?.showdown ? result.revealed : [];
-  // Stacks already include payouts. Subtract them to check for a fully matched all-in.
-  const calledAllIn = showdownSeats.some(seat => session.players[seat].stack === result.payouts[seat]);
-  const revealed = calledAllIn ? showdownSeats : showdownSeats.filter(seat => result.payouts[seat] > 0);
+  const revealed = result?.showdown ? result.revealed : [];
   const seats = session.players.map((player, seat) => player ? {
     ...player, seat, folded: hand.folded[seat], wager: result ? 0 : hand.wagers[seat], latest: hand.latest[seat],
     cards: revealAll || seat === HERO || revealed.includes(seat) ? [...hand.hole[seat]] : null,
